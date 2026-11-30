@@ -47,9 +47,9 @@ const CONFIG = {
   BOOK_TIME: '10:00',             // presentations: Mon–Fri at 10:00
   BOOK_REMIND_TIME: '18:00',      // the evening before (Sunday for Monday's): whoever booked them gets "N to remind for tomorrow"
   BOOK_MISSED_TIME: '10:30',      // on the day: anyone booked who hasn't checked in by now "didn't come" (and their booker is told)
-  BOOK_LENGTH_MIN: 90,            // "done by 11:30" in the reminder and the welcome: the slot time plus this (the long end of "approximately 60–90 minutes")
-  // Who hosts the presentation, by first name (Angad, 12 Nov): "Rubal or Jess will be hosting and expecting you" in the reminder and the
-  // welcome, and "…will have your name ready at the door" on the link's preview card (app/build.js reads this line for the card)
+  BOOK_LENGTH_MIN: 90,            // "done by 11:30" in the reminder: the slot time plus this (the long end of "approximately 60–90 minutes")
+  // Who hosts the presentation, by first name (Angad, 12 Nov): "Rubal or Jess will be hosting and expecting you" in the reminder,
+  // and "…will have your name ready at the door" on the link's preview card (app/build.js reads this line for the card)
   BOOK_HOSTS: ['Rubal', 'Jess'],
   // Website applicants (Angad, 20 Nov: "Yes, as recommended"): everyone who sends the Apply form on jussmarketing.co.uk comes onto Book Appts
   // within 5 minutes, with a phone alert to the people who call them (webAlerts). The email to the recruitment inbox carries on as before.
@@ -72,7 +72,6 @@ const CONFIG = {
   // MARK_FROM: from this day the pulls also mark Hyrre's attended / no-show from our check-ins (Script Property HYRRE_MARK_FROM wins);
   // MARK_PULL: the first pull after the presentation (the scheduled tasks run at 08:45, 11:15 and 16:45).
   HYRRE: { PIPELINE: '403', BOOKER: 'Megan Hyrre', ALERTS_TO: ['rubal@jussmarketing.co.uk', 'jess@linkmarketing.org.uk'], LATE: '09:15', MARK_FROM: '2026-11-02', MARK_PULL: '11:15',
-    WELCOME_FROM: '2026-11-13',  // Megan's bookings first pulled from this day get our same-day welcome WhatsApp (Script Property HYRRE_WELCOME_FROM wins)
     MANAGER: 'Christie Zammit' },  // manages Megan (Angad, 5 Nov): Megan's alerts reach her too, and what she sends for Megan's bookings is signed "Christie / Megan"
   D1_RESULTS_TIME: '09:00',       // the morning after a Day 1: the results to admins (Angad's Tuesday list, 27 Oct)
   D1_RESULTS_FROM: '2026-11-02',  // the first Day 1 with FR / HF set in the app (26 Oct's were only on paper): no alert with a wrong split
@@ -193,7 +192,7 @@ const SHEETS = {
     'confirm_token',  // their "You're booked in" page (booked.html?t=…) with the CONFIRM button
     'hyrre_id', 'hyrre_at',  // booked in Hyrre (its application id) and when the morning pull last saw it there
     'short_code',  // their page's short link (…/b/<code>): 8 random letters and numbers, nothing about them in it
-    'welcome_at', 'welcome_by', 'welcome_via'],  // Megan's: our same-day welcome WhatsApp (its own state, never the reminder's)
+    'welcome_at', 'welcome_by', 'welcome_via'],  // unused since 30 Nov 2026: Megan's same-day welcome, taken out (Angad: "not needed… I just need the reminders for the next day")
   History: ['attended_date', 'full_name', 'mobile', 'email', 'booker_raw', 'presenter_raw'],
   Codes: ['email', 'code_hash', 'expires', 'attempts'],
   Sessions: ['token', 'user_id', 'expires'],
@@ -1197,7 +1196,6 @@ function me(req, u) {
     book: { time: CONFIG.BOOK_TIME, co: CONFIG.BOOK_CO, missed: CONFIG.BOOK_MISSED_TIME, sources: BOOK_SOURCES,
       hosts: CONFIG.BOOK_HOSTS, lengthMin: CONFIG.BOOK_LENGTH_MIN,  // "Rubal or Jess will be hosting…", "done by 11:30"
       webWhy: WEB_WHY, webDays: CONFIG.WEB.CARD_DAYS,  // website applicants: the reasons for "Not going ahead", and how long they stay on the card
-      welcomeFrom: hyrreWelcomeFrom(),  // Megan's bookings first pulled from this day get the welcome
       hyrre: canBook(u) ? hyrreInfo() : null, hyrreBy: CONFIG.HYRRE.BOOKER,  // the last pull from Hyrre (Book Appts)
       hyrreManager: isHyrreManager(u),  // manages Megan: what they send for her bookings is signed "Christie / Megan"
       hyrreSender: (hyrreSender() || {}).name || '',  // set: only that person sends Megan's (the office phone); everyone else sees who does
@@ -3187,21 +3185,16 @@ function saveBooking(req, u) {
     return bookOut(b);
   });
 }
-/** act: sent (kind confirm · remind · missed · welcome, via whatsapp · sms) · yes (they replied YES) · cancel. */
+/** act: sent (kind confirm · remind · missed, via whatsapp · sms) · yes (they replied YES) · cancel. */
 function bookingAction(req, u) {
   if (!canBook(u)) throw new Error('Only the booking team can do that.');
   const via = req.via === 'sms' ? 'sms' : 'whatsapp';
-  if (['sent', 'yes', 'cancel'].indexOf(req.act) < 0 || (req.act === 'sent' && ['confirm', 'remind', 'missed', 'welcome'].indexOf(req.kind) < 0)) throw new Error('Unknown action');
+  if (['sent', 'yes', 'cancel'].indexOf(req.act) < 0 || (req.act === 'sent' && ['confirm', 'remind', 'missed'].indexOf(req.kind) < 0)) throw new Error('Unknown action');
   return withLock(() => {
     const b = getBooking(req.id);
     // Hyrre's: our reminder and "sorry we missed you" (signed Megan) and their yes, nothing else (Angad, 30 Oct)
-    // …and, for Megan's, our same-day welcome (12 Nov): its own state (welcome_at), never the reminder's
-    if (b.hyrre_id && !(req.act === 'yes' || (req.act === 'sent' && (req.kind === 'remind' || req.kind === 'missed' || req.kind === 'welcome')))) throw new Error(HYRRE_OWNS);
+    if (b.hyrre_id && !(req.act === 'yes' || (req.act === 'sent' && (req.kind === 'remind' || req.kind === 'missed')))) throw new Error(HYRRE_OWNS);
     if (b.hyrre_id && req.kind === 'missed' && !bookingOver(b)) throw new Error('Their presentation isn\'t over yet.');
-    if (req.act === 'sent' && req.kind === 'welcome') {
-      if (!b.hyrre_id || b.booked_by_id !== HYRRE_BOOKER_ID) throw new Error('The welcome is for Megan\'s bookings from Hyrre. Bookings made here get the confirmation.');
-      if (b.status !== 'booked' || bookingOver(b)) throw new Error('Their presentation is over: no welcome to send.');
-    }
     if (req.act === 'sent') {
       b[req.kind + '_at'] = nowStr(); b[req.kind + '_by'] = u.name; b[req.kind + '_via'] = via;
       if (via === 'sms') b.no_whatsapp = 'TRUE';  // not on WhatsApp: their next message goes by text too
@@ -3341,12 +3334,12 @@ function hyrreImport(req) {
   const w = req.window || {}, isDay = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''));
   if (!isDay(w.from) || !isDay(w.to) || w.from > w.to) throw new Error('Which days were read? (window from / to)');
   const items = Array.isArray(req.items) ? req.items.slice(0, 1000) : [], today = todayStr(), now = nowStr();
-  const keyOf = (id, day) => String(id) + '|' + day, moved = [], fresh = [];
+  const keyOf = (id, day) => String(id) + '|' + day, moved = [];
   const n = withLock(() => {
     delete MEMO.Bookings;
     const megan = hyrreBooker(), rows = readTable('Bookings'), mine = {}, seen = {}, n = { approved: 0, added: 0, updated: 0, cancelled: 0, skipped: 0 };
     const codes = bookCodes(rows);
-    moved.length = 0; fresh.length = 0;
+    moved.length = 0;
     rows.filter(b => b.hyrre_id).forEach(b => { mine[keyOf(b.hyrre_id, b.slot_date)] = b; });
     items.forEach(x => {
       const day = String(x.date || ''), id = String(x.id || '').slice(0, 40);
@@ -3391,7 +3384,6 @@ function hyrreImport(req) {
       appendRow('Bookings', { id: nid, created_at: now, booked_by_id: by.id, booked_by: by.name, first_name: first, last_name: last, mobile: mobile,
         source: String(x.source || 'Hyrre').slice(0, 40), notes: '', slot_date: day, slot_time: time, company: CONFIG.BOOK_CO, status: 'booked',
         confirm_token: token().slice(0, 24), hyrre_id: id, hyrre_at: now, updated_at: now, short_code: bookCode(codes) });
-      fresh.push(nid);
       n.added++;
     });
     // No longer approved in Hyrre (declined, moved to another day, taken off) and still to come: off the list. One whose
@@ -3415,7 +3407,6 @@ function hyrreImport(req) {
   PropertiesService.getScriptProperties().setProperty('HYRRE_LAST', JSON.stringify(last));
   log({ name: 'Hyrre' }, 'hyrre_sync', '', n.approved + ' approved · ' + n.added + ' new · ' + n.updated + ' changed · ' + n.cancelled + ' cancelled' + (n.skipped ? ' · ' + n.skipped + ' skipped' : ''));
   hyrreMorningReminders();
-  hyrreWelcomeAlert(fresh);
   const marks = hyrreMarks(items);
   if (marks.length) log({ name: 'Hyrre' }, 'hyrre_marks', '', marks.filter(m => m.status === 'attended').length + ' attended · ' + marks.filter(m => m.status === 'no_show').length + ' no-show');
   return Object.assign({ marks: marks }, last);
@@ -3457,29 +3448,6 @@ function hyrreMorningReminders() {
   const rows = readTable('Bookings').filter(b => b.hyrre_id && b.status === 'booked' && b.slot_date === today && String(b.remind_at).slice(0, 10) < addDays(today, -1));
   if (!rows.length || !claim('BOOK_HY_REMINDED', today)) return;
   remindAlerts(rows, 'today', today);
-}
-/** Our same-day welcome for Megan's bookings (Angad, 12 Nov: about 1 in 10 of Megan's came; Megan now tells them "one of our team
- *  will WhatsApp you directions before the day"). Due: Megan's own, from Hyrre, first pulled since WELCOME_FROM, still booked, not
- *  welcomed yet, for a day after today (today's get the morning reminder instead, which says the same; one whose presentation is
- *  over gets none). Its own state (welcome_at): it never counts as the evening-before reminder (remind_at). The app's bookWelcomeDue
- *  is the same rule. */
-function hyrreWelcomeFrom() { return PropertiesService.getScriptProperties().getProperty('HYRRE_WELCOME_FROM') || CONFIG.HYRRE.WELCOME_FROM; }
-function welcomeDue(b, today) {
-  return !!b.hyrre_id && b.booked_by_id === HYRRE_BOOKER_ID && b.status === 'booked' && !b.welcome_at && b.slot_date > today &&
-    String(b.created_at).slice(0, 10) >= hyrreWelcomeFrom();
-}
-/** A pull that brought in new approved bookings: one alert, "👋 N of Megan's to welcome", to whoever sends Megan's (the office phone,
- *  Christie; with nobody managing Megan, to Rubal and Jess, like her reminders). N = everyone waiting for theirs, so it matches the
- *  list it opens (?c=bookwel). A pull with nothing new says nothing: once per pull, never a nag. */
-function hyrreWelcomeAlert(fresh) {
-  if (!fresh.length) return;
-  delete MEMO.Bookings;
-  const today = todayStr(), due = readTable('Bookings').filter(b => welcomeDue(b, today));
-  if (!due.some(b => fresh.indexOf(b.id) >= 0)) return;
-  const megan = CONFIG.HYRRE.BOOKER.split(' ')[0], mgr = hyrreSender();
-  notify([mgr || userById(HYRRE_BOOKER_ID)], '👋 ' + due.length + ' of ' + megan + '\'s to welcome',
-    'New from Hyrre: ' + firstNames(due.map(b => ({ full_name: b.first_name })), 6) + '. Tap to send ' + (due.length === 1 ? 'their' : 'each one their') +
-    ' welcome on WhatsApp, signed ' + (mgr ? mgr.name.split(' ')[0] + ' / ' : '') + megan + ': their day, the address and who\'s expecting them.', 'bookwel');
 }
 /** The last pull (Book Appts shows it): { at, approved, added, updated, cancelled, skipped }, or null before the first. */
 function hyrreInfo() {

@@ -282,11 +282,11 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   const fnOf = n => { const m = new RegExp('\\nfunction ' + n + '\\([^\\n]*\\{(?:[^\\n]*\\}(?=\\n)|[\\s\\S]*?\\n\\})').exec(appJs); if (!m) throw new Error('no function ' + n + ' in JS.html'); return m[0]; };
   const constOf = n => { const m = new RegExp('\\nconst ' + n + ' = (?:[^\\n]*;(?=\\n)|[\\s\\S]*?\\n\\};)').exec(appJs); if (!m) throw new Error('no const ' + n + ' in JS.html'); return m[0]; };
   const meJ = await api(jess, 'me', {});
-  const msgs = new Function('S', ['D', 'addDays', 'fmtOrd', 'fmt12', 'bookCfg', 'bookCo', 'bookHy', 'bookDaysTo', 'bookPage', 'bookLink', 'bookHosts', 'bookDoneBy', 'bookSigner', 'bookSign', 'msgBookRemind', 'msgBookWelcome'].map(fnOf)
-    .concat(['DAYS_LONG', 'MONTHS_LONG', 'OFFICES', 'BOOK_DEFAULT'].map(constOf)).join('\n') + '\nreturn { remind: msgBookRemind, welcome: msgBookWelcome };');
+  const msgs = new Function('S', ['D', 'addDays', 'fmtOrd', 'fmt12', 'bookCfg', 'bookCo', 'bookHy', 'bookDaysTo', 'bookPage', 'bookLink', 'bookHosts', 'bookDoneBy', 'bookSigner', 'bookSign', 'msgBookRemind'].map(fnOf)
+    .concat(['DAYS_LONG', 'MONTHS_LONG', 'OFFICES', 'BOOK_DEFAULT'].map(constOf)).join('\n') + '\nreturn { remind: msgBookRemind };');
   const asJess = () => msgs({ me: JSON.parse(JSON.stringify(meJ)) });
-  ok(!/presentation/i.test(remTxt) && !/presentation/i.test(asJess().welcome(ol2B)) && !/presentation/i.test(CONFIRM_SAM) && /booked in\* to \*meet the team\* at \*JUSS Marketing\* 🎉/.test(asJess().welcome(ol2B)),
-    'none of them says "presentation" before they come: the confirmation, the reminder and the welcome all say "meet the team"');
+  ok(!/presentation/i.test(remTxt) && !/presentation/i.test(CONFIRM_SAM) && /booked in to \*meet the team\* at \*JUSS Marketing\*/.test(remTxt),
+    'neither says "presentation" before they come: the confirmation and the reminder both say "meet the team"');
   ok(asJess().remind(ol2B) === remTxt, '(the same message from the app\'s own function, for the other branches)');
   const oneHost = { me: Object.assign(JSON.parse(JSON.stringify(meJ)), {}) }; oneHost.me.book.hosts = ['Sam'];
   const variants = {
