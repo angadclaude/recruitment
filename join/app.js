@@ -1,4 +1,4 @@
-window.APP_VERSION = 'df48bd7a';
+window.APP_VERSION = '060253fa';
 
 (function () {
 'use strict';
@@ -3719,7 +3719,7 @@ function viewBook(quiet) {
     (d || S.bookings ? (p.mode === 'week' ? bookWeekHtml(p.we) : bookDayHtml(p.day)) : skeleton(3)) +
     '<p class="hint">⏳ Not confirmed yet turns ✅ Confirmed by itself when they tap CONFIRM in your message. Said yes on WhatsApp instead? Tap "Mark as confirmed". ' +
       'Booked here = the confirmation, the 18:00 reminder the evening before, "didn\'t come" at ' + h(bookCfg().missed) + ', and check-in knows who booked them. ' +
-      '🤖 Hyrre\'s come in at 08:45, 11:45 and 16:45: Hyrre sends their confirmation and texts, and 📲 our reminder goes to them too, signed ' +
+      '🤖 Hyrre\'s come in at 08:45, 11:45, 15:45 and 16:45: Hyrre sends their confirmation and texts, and 📲 our reminder goes to them too, signed ' +
         h(bookSigner({ booked_by: bookCfg().hyrreBy || 'Megan Hyrre' })) + (bookCfg().hyrreSender && !bookCfg().hyrreManager ? ' from the office phone' : '') + ' ' +
       '(18:00 the evening before, or after the 08:45 pull). Tap a name for their booking.</p>', quiet);
   bindBookings(page);
