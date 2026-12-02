@@ -1,4 +1,4 @@
-// The 08:45 / 11:45 / 15:45 / 16:45 pull from Hyrre, the part that runs on Angad's computer (the scheduled tasks "hyrre-backup-morning", "hyrre-pull-day", "hyrre-pull-1545" and "hyrre-pull-1645" call it).
+// The 08:45 / 15:45 / 16:45 pull from Hyrre, the part that runs on Angad's computer (the scheduled tasks "hyrre-backup-morning", "hyrre-pull-1545" and "hyrre-pull-1645" call it).
 //
 //   node scripts/hyrre-sync.js setup    once: makes the key (.env.hyrre, gitignored, never printed) and gives J&L its SHA-256
 //   node scripts/hyrre-sync.js ticket   prints a one-time ticket (15 minutes) for scripts/hyrre-pull.js to send Hyrre's bookings with
