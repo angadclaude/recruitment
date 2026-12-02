@@ -3401,9 +3401,10 @@ async function fillEval(p) {
   const logRows = await getJson('/dev/sheet?name=Log');
   const chNo = await refused(admin, 'saveUser', { user: { id: chR.id, name: 'Christy Zammit', email: chR.email, company: 'JUSS', roles: ['booker', 'admin'], active: true } });
   const named = (await post('/dev/eval', { js: `JSON.stringify((() => { const u = { name: 'Christie Zammit', email: 'office@example.com' }; return [namedAs(u, 'christie  zammit'), namedAs(u, 'Christy Zammit'), namedAs(u, 'Office@Example.com'), namedAs(u, 'someone@example.com'), namedAs(u, '')]; })())` })).out;
-  ok(/^(saveUser: )?Christie Zammit is set up by that exact name for badges, (the recruitment team, )?Book Appts, the website applicants' alerts, Megan's bookings, Office bookings\. Changing it here would switch those off for them\. Ask Angad to have the name changed in the app's settings first\.$/.test(chNo) &&
+  // (Since she left on 2 Dec the settings know Christie for Office bookings only: her past bookings stay Office)
+  ok(/^(saveUser: )?Christie Zammit is set up by that exact name for Office bookings\. Changing it here would switch those off for them\. Ask Angad to have the name changed in the app's settings first\.$/.test(chNo) &&
     (await api(admin, 'listUsers')).users.find(u => u.id === chR.id).name === 'Christie Zammit' && named === '[true,false,true,false,false]',
-    'someone the settings know by name can\'t be renamed in Team by accident (Christie → "Christy" would quietly take away badges, Book Appts and Megan\'s bookings); a setting can name a person by name or by email' +
+    'someone the settings know by name can\'t be renamed in Team by accident (Christie → "Christy" would quietly take her bookings out of Office); a setting can name a person by name or by email' +
     ' [refused: "' + chNo.slice(0, 60) + '…" · by name / email: ' + named + ']');
   ok(logRows.some(r => r[2] === 'user_save' && /^Fiza Iqbal restored .*: \d+ of her candidates read Fiza Iqbal again; her email cleared$/.test(r[4])) && logRows.some(r => r[2] === 'user_save' && /^Christie Zammit booker,admin active=TRUE/.test(r[4])) && !logRows.some(r => r[2] === 'user_save' && /@/.test(r[4])),
     'the Log says what was put right, never the email address');

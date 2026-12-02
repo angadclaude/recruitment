@@ -73,8 +73,8 @@ const FIRST = [
   const rubal = await loginApi('rubal@jussmarketing.co.uk'), satpal = await loginApi('satpal@jussmarketing.co.uk');
   const users = (await api(angad, 'listUsers')).users, idOf = re => users.find(u => re.test(u.email)).id;
   const angadId = idOf(/angad/), jessId = idOf(/jess/), rubalId = idOf(/rubal/), satpalId = idOf(/satpal/);
-  // Until "the screens" nobody manages Megan (Christie isn't on yet): the booking team sends Megan's, signed Megan, and gets her alerts.
-  // That's the fallback if Megan's manager is ever switched off; from "the screens" on, Christie (the office phone) is the only one who sends them.
+  // Until "the screens" nobody has the office phone: the booking team sends Megan's, signed Megan, and gets her alerts (as it is since
+  // Christie left on 2 Dec). From "the screens" on, the office-phone person (Olive in the test) is the only one who sends them.
   ok(!(await api(rubal, 'me', {})).book.hyrreSender, 'nobody manages Megan yet: no office-phone sender');
 
   console.log('the key and the one-time ticket');
@@ -249,19 +249,22 @@ const FIRST = [
   await setTime('2026-10-28T08:35:00+00:00');
   const m4 = await api('', 'hyrreImport', { ticket: await ticket(), pipeline: '403', window: WINDOW, items: second });
   ok(!m4.marks.some(m => m.id === 'h5') && m4.marks.some(m => m.id === 'h9'), 'Wed 08:35: Eva\'s (today, 10:00) waits until the presentation is over; Tuesday\'s still unmarked in Hyrre are asked again');
-  // Christie Zammit manages Megan (Angad, 5 Nov) and is the office phone (Angad, 9 Nov: "only the office phone should be Megan/Christy")
-  const christie = await api(angad, 'saveUser', { user: { name: 'Christie Zammit', email: 'christie@example.com', company: 'JUSS', roles: ['booker', 'admin'], active: true } });
-  const chrisTok = await loginApi('christie@example.com');
+  // Whoever has the office phone is named in the settings (CONFIG.HYRRE.MANAGER, and on the booking team by name): only they send
+  // Megan's (Angad, 9 Nov: "only the office phone should be Megan"). Christie was, 5 Nov to 2 Dec; nobody is named now, so the test
+  // names its own office-phone person. What they send is signed plain "Megan" (Angad, 2 Dec)
+  await post('/dev/eval', { js: "CONFIG.HYRRE.MANAGER = 'Olive Office'; if (CONFIG.BOOK_TEAM.indexOf('Olive Office') < 0) CONFIG.BOOK_TEAM.push('Olive Office'); 'ok'" });
+  const christie = await api(angad, 'saveUser', { user: { name: 'Olive Office', email: 'olive@example.com', company: 'JUSS', roles: ['booker', 'admin'], active: true } });
+  const chrisTok = await loginApi('olive@example.com');
   const meC = await api(chrisTok, 'me', {}), meR = await api(rubal, 'me', {});
   ok(meC.bookTeam.some(t => t.id === christie.id) && meC.book.hyrreManager === true && meR.book.hyrreManager === false && meR.bookTeam.some(t => t.id === rubalId) &&
-    meC.book.hyrreSender === 'Christie Zammit' && meR.book.hyrreSender === 'Christie Zammit',
-    'Christie Zammit manages Megan: on the booking team by name (no email in the repo), Megan\'s manager, and the one who sends Megan\'s (everyone\'s app knows it)');
+    meC.book.hyrreSender === 'Olive Office' && meR.book.hyrreSender === 'Olive Office',
+    'Olive Office manages Megan: on the booking team by name (no email in the repo), Megan\'s manager, and the one who sends Megan\'s (everyone\'s app knows it)');
   await setTime('2026-10-29T08:40:00+00:00');  // Thursday: Aisha's day
   n0 = (await getJson('/dev/pushes')).length;
   await api('', 'hyrreImport', { ticket: await ticket(), pipeline: '403', window: WINDOW, items: second });
   const rpT = await pushesSince(n0), mrC = megRem(rpT, christie.id, 'today');
-  ok(mrC && mrC.body.contents.en === 'Thursday\'s 10:00 presentation: Aisha ⏳. Tap to send the reminders, signed Christie / Megan.' && !megRem(rpT, rubalId, 'today') && !megRem(rpT, jessId, 'today'),
-    'Thursday\'s morning pull: "📲 1 of Megan\'s to remind for today" goes to Christie only, "signed Christie / Megan"; not Rubal or Jess (Angad, 9 Nov)');
+  ok(mrC && mrC.body.contents.en === 'Thursday\'s 10:00 presentation: Aisha ⏳. Tap to send the reminders, signed Megan.' && !megRem(rpT, rubalId, 'today') && !megRem(rpT, jessId, 'today'),
+    'Thursday\'s morning pull: "📲 1 of Megan\'s to remind for today" goes to Olive only, "signed Megan"; not Rubal or Jess (Angad, 9 Nov)');
   await api(jess, 'saveBooking', { booking: { first_name: 'Leah', last_name: 'Brown', mobile: '07700900126', slot_date: '2026-10-29', source: 'Teamtailor' } });
   const browser = await chromium.launch();
   const pageErrors = require('./watch').watch(browser);  // every page's own errors, all the way through
@@ -284,19 +287,19 @@ const FIRST = [
   // Rubal's own phone (Angad, 9 Nov: she sent one signed Megan from it): Megan's aren't hers to send
   await rp.click('[data-bkrem="2026-10-29"]'); await rp.waitForSelector('.bksheet [data-bks]');
   const remList = await rp.innerText('.bksheet');
-  ok(/0 of 1 sent/.test(remList) && /Leah Brown/.test(remList) && !/Aisha Khan/.test(remList) && /📱 Christie sends Megan's from the office phone \(1\)\./.test(remList),
-    'Rubal\'s phone: today\'s reminders are Leah\'s only ("0 of 1 sent"); Aisha (Megan\'s) isn\'t there: "📱 Christie sends Megan\'s from the office phone (1)"');
+  ok(/0 of 1 sent/.test(remList) && /Leah Brown/.test(remList) && !/Aisha Khan/.test(remList) && /📱 Olive sends Megan's from the office phone \(1\)\./.test(remList),
+    'Rubal\'s phone: today\'s reminders are Leah\'s only ("0 of 1 sent"); Aisha (Megan\'s) isn\'t there: "📱 Olive sends Megan\'s from the office phone (1)"');
   const lMsg = decodeURIComponent((await rp.getAttribute('.bksheet .trow:has-text("Leah Brown") a.btn[data-kind=remind]', 'href')).split('?text=')[1]);
   ok(/Kind regards,\n\*Rubal Oshan\*\nIn association with \*JUSS Marketing Ltd\*$/.test(lMsg) && /\n👉 Confirm your spot: https:\/\/[^\n]+\/b\/[a-hjkmnp-z2-9]{8}\n\n📅/.test(lMsg), 'Leah\'s (booked in the app) is still signed by whoever sends it (Rubal), her link under the opening line');
   await rp.click('#bkdone');
   await rp.click('.bkrow:has-text("Aisha Khan") [data-bk]'); await rp.waitForSelector('.bksheet');
   const shR = await rp.innerText('.bksheet');
-  ok(/our 📲 reminder is sent from the office phone/.test(shR) && /📱 Christie sends Megan's from the office phone, signed Christie \/ Megan\. Nothing to send from this phone\./.test(shR) &&
+  ok(/our 📲 reminder is sent from the office phone/.test(shR) && /📱 Olive sends Megan's from the office phone, signed Megan\. Nothing to send from this phone\./.test(shR) &&
     !(await rp.$('.bksheet #bkr')) && await rp.$('.bksheet #bky') && !(await rp.$('.bksheet a[data-bks]')),
-    'Aisha\'s booking on Rubal\'s phone: no reminder button, "📱 Christie sends Megan\'s from the office phone, signed Christie / Megan. Nothing to send from this phone."; Mark as confirmed stays');
+    'Aisha\'s booking on Rubal\'s phone: no reminder button, "📱 Olive sends Megan\'s from the office phone, signed Megan. Nothing to send from this phone."; Mark as confirmed stays');
   await shot(rp, 'h2b-office-phone-note');
   await rp.click('#bkdone');
-  // The office phone, logged in as Christie: Megan's are hers, signed "Christie / Megan"; the team's own by her name
+  // The office phone, logged in as Olive: Megan's are hers, signed "Megan"; the team's own by her name
   const cctx = await browser.newContext(PHONE);
   await cctx.addInitScript(t => { try { if (!localStorage.getItem('lr_tok')) localStorage.setItem('lr_tok', JSON.stringify(t)); } catch (e) {} }, chrisTok);
   const chp = await cctx.newPage(); await chp.goto(APP + 'index.html'); await chp.waitForSelector('.tabbar button');
@@ -305,11 +308,11 @@ const FIRST = [
   await chp.click('[data-bkrem="2026-10-29"]'); await chp.waitForSelector('.bksheet [data-bks]');
   const cWa = async who => decodeURIComponent((await chp.getAttribute('.bksheet .trow:has-text("' + who + '") a.btn[data-kind=remind]', 'href')).split('?text=')[1]);
   const aMsg = await cWa('Aisha Khan');
-  ok(/0 of 2 sent/.test(await chp.innerText('.bksheet')) && /Megan's: Christie \/ Megan/.test(await chp.innerText('.bksheet')) &&
+  ok(/0 of 2 sent/.test(await chp.innerText('.bksheet')) && /Megan's: Megan/.test(await chp.innerText('.bksheet')) &&
     /^Hey Aisha! 👋\n\n\*Today’s the day!\* 🙌/.test(aMsg) &&
-    /Kind regards,\n\*Christie \/ Megan\*\nIn association with \*JUSS Marketing Ltd\*$/.test(aMsg) && /\n👉 Confirm your spot: https:\/\/[^\n]+\/b\/[a-hjkmnp-z2-9]{8}\n\n📅/.test(aMsg) && /signed Christie \/ Megan/.test(await chp.innerText('.bksheet .trow:has-text("Aisha Khan")')) &&
-    /Kind regards,\n\*Christie Zammit\*\n/.test(await cWa('Leah Brown')),
-    'the office phone (Christie): both, "0 of 2 sent"; Aisha\'s reminder ("Today\'s the day!") signed *Christie / Megan*, with her link under the opening line; Leah\'s signed Christie Zammit');
+    /Kind regards,\n\*Megan\*\nIn association with \*JUSS Marketing Ltd\*$/.test(aMsg) && /\n👉 Confirm your spot: https:\/\/[^\n]+\/b\/[a-hjkmnp-z2-9]{8}\n\n📅/.test(aMsg) && /signed Megan/.test(await chp.innerText('.bksheet .trow:has-text("Aisha Khan")')) &&
+    /Kind regards,\n\*Olive Office\*\n/.test(await cWa('Leah Brown')),
+    'the office phone (Olive): both, "0 of 2 sent"; Aisha\'s reminder ("Today\'s the day!") signed *Megan*, with her link under the opening line; Leah\'s signed Olive Office');
   // The surer tone (Angad, 12 Nov: 2 of 41 had tapped CONFIRM): she's booked, so nothing asks if she's still coming
   ok(aMsg.includes('You’re booked in to *meet the team* at *JUSS Marketing*\n👉 Confirm your spot: ') &&
     aMsg.includes('📍 Automotive House, Slough (2 mins from the station)\n🗺️ Tap for directions: https://maps.app.goo.gl/zeP4MjS2hMJzB9V9A\n\n🤝 *Rubal or Jess* will be hosting and expecting you\n' +
@@ -321,15 +324,15 @@ const FIRST = [
   await chp.waitForFunction(() => /1 of 2 sent/.test(document.getElementById('bkprog').textContent));
   await chp.waitForTimeout(800);
   const aSent = (await api(chrisTok, 'bookingList', {})).items.find(b => b.hyrre_id === 'h1' && b.slot_date === '2026-10-29');
-  ok(/^2026-10-29 08:4/.test(aSent.remind_at) && aSent.remind_by === 'Christie Zammit', 'tapping Send on the office phone ticks her off ("1 of 2 sent") and saves it (Christie)');
+  ok(/^2026-10-29 08:4/.test(aSent.remind_at) && aSent.remind_by === 'Olive Office', 'tapping Send on the office phone ticks her off ("1 of 2 sent") and saves it (Olive)');
   await chp.click('#bkdone');
   ok(/Reminded/.test(await chp.innerText('.bkrow:has-text("Aisha Khan")')), 'her row: 📲 Reminded');
   await shot(chp, 'h1-book-appts', true);
   await chp.click('.bkrow:has-text("Aisha Khan") [data-bk]'); await chp.waitForSelector('.bksheet');
   const sh = await chp.innerText('.bksheet');
-  ok(/🤖 From Hyrre, approved there/.test(sh) && /Hyrre sends their confirmation and texts; our 📲 reminder is signed Christie \/ Megan/.test(sh) && /Booked by Megan Hyrre/.test(sh) &&
+  ok(/🤖 From Hyrre, approved there/.test(sh) && /Hyrre sends their confirmation and texts; our 📲 reminder is signed Megan/.test(sh) && /Booked by Megan Hyrre/.test(sh) &&
     await chp.$('.bksheet #bkr') && await chp.$('.bksheet #bky') && !(await chp.$('.bksheet #bkc')) && !(await chp.$('.bksheet #bke')) && !(await chp.$('.bksheet #bkx')) && !(await chp.$('.bksheet .bkoffice')),
-    'her booking on the office phone: "📲 Send a reminder · signed Christie / Megan" and "Mark as confirmed"; no confirmation, change or cancel (Hyrre\'s)');
+    'her booking on the office phone: "📲 Send a reminder · signed Megan" and "Mark as confirmed"; no confirmation, change or cancel (Hyrre\'s)');
   await shot(chp, 'h2-booking-sheet');
   await chp.click('#bkdone');
   await setTime('2026-10-29T10:40:00+00:00');
@@ -337,13 +340,13 @@ const FIRST = [
   const pm = await pushesSince(n0), ma = to(pm, christie.id).find(p => /^Aisha didn't check in/.test(p.body.contents.en));
   ok(ma && /Tap to send "sorry we missed you" and rebook them\. The 15:45 pull marks them absent in Hyrre, and Hyrre sends its rebook link as usual\.$/.test(ma.body.contents.en) && !/Shift \+ click/.test(ma.body.contents.en) &&
     !to(pm, rubalId).some(p => /^Aisha didn't check in/.test(p.body.contents.en)) && !to(pm, jessId).some(p => /^Aisha didn't check in/.test(p.body.contents.en)),
-    'Thu 10:40, marking on: Megan\'s no-show (Aisha) → Christie only: "Tap to send \"sorry we missed you\" and rebook them. The 15:45 pull marks them absent in Hyrre…"');
+    'Thu 10:40, marking on: Megan\'s no-show (Aisha) → Olive only: "Tap to send \"sorry we missed you\" and rebook them. The 15:45 pull marks them absent in Hyrre…"');
   await rp.reload(); await rp.waitForSelector('.tabbar button');
   await rp.click('.tabbar button[data-tab=book]'); await rp.waitForSelector('.bkrow');
   const afterR = await rp.$eval('.bkrow:has-text("Aisha Khan")', el => el.innerText);
-  ok(/Didn't come/.test(afterR) && /📱 Christie sends Megan's from the office phone: the "sorry we missed you" and the rebook\./.test(afterR) &&
+  ok(/Didn't come/.test(afterR) && /📱 Olive sends Megan's from the office phone: the "sorry we missed you" and the rebook\./.test(afterR) &&
     !(await rp.$('.bkrow:has-text("Aisha Khan") a[data-kind=missed]')) && !(await rp.$('.bkrow:has-text("Aisha Khan") [data-bkre]')),
-    'after 10:30 on Rubal\'s phone: Aisha "didn\'t come", and "Christie sends Megan\'s from the office phone: the sorry we missed you and the rebook" (no buttons)');
+    'after 10:30 on Rubal\'s phone: Aisha "didn\'t come", and "Olive sends Megan\'s from the office phone: the sorry we missed you and the rebook" (no buttons)');
   await chp.reload(); await chp.waitForSelector('.tabbar button');
   await chp.click('.tabbar button[data-tab=book]'); await chp.waitForSelector('.bkrow');
   const after = await chp.$eval('.bkrow:has-text("Aisha Khan")', el => el.innerText);
@@ -355,18 +358,18 @@ const FIRST = [
   console.log('Megan\'s no-show: our "sorry we missed you" and rebook, from the office phone (Angad, 30 Oct + 9 Nov)');
   const missMsg = decodeURIComponent((await chp.getAttribute('.bkrow:has-text("Aisha Khan") a.btn[data-kind=missed]', 'href')).split('?text=')[1]);
   ok(/^Hey Aisha! 👋\n\nWe missed you today 😕 Everything OK\?\n\n/.test(missMsg) && /You can come in and \*meet the team\* \*Monday to Friday at 10:00 AM\*\./.test(missMsg) && !/presentation/i.test(missMsg) && /Which day suits you\? Just reply here/.test(missMsg) &&
-    /Kind regards,\n\*Christie \/ Megan\*\nIn association with \*JUSS Marketing Ltd\*$/.test(missMsg), 'Aisha\'s "sorry we missed you": rebook by replying, signed *Christie / Megan*');
+    /Kind regards,\n\*Megan\*\nIn association with \*JUSS Marketing Ltd\*$/.test(missMsg), 'Aisha\'s "sorry we missed you": rebook by replying, signed *Megan*');
   await chp.click('.bkrow:has-text("Aisha Khan") a.btn[data-kind=missed]'); await chp.waitForTimeout(800);
   let aNow = (await api(chrisTok, 'bookingList', {})).items.find(b => b.id === aSent.id);
-  ok(/^2026-10-29 10:4/.test(aNow.missed_at) && aNow.missed_by === 'Christie Zammit', 'Christie taps it on the office phone: saved (✓ Messaged)');
+  ok(/^2026-10-29 10:4/.test(aNow.missed_at) && aNow.missed_by === 'Olive Office', 'Olive taps it on the office phone: saved (✓ Messaged)');
   await chp.click('.bkrow:has-text("Aisha Khan") [data-bkre]'); await chp.waitForSelector('#bksave');
   const form = await chp.innerText('.bksheet');
-  ok(/Rebook · they didn't come/i.test(form) && /🤖 Still Megan's \(from Hyrre · Hirematic\), booked for JUSS Marketing, signed Christie \/ Megan\. Ours from now on/.test(form) && !(await chp.$('.bksheet .chips[data-name=bksrc]')),
-    'Rebook: "🤖 Still Megan\'s (from Hyrre · Hirematic)… signed Christie / Megan. Ours from now on", no "where did they apply"');
+  ok(/Rebook · they didn't come/i.test(form) && /🤖 Still Megan's \(from Hyrre · Hirematic\), booked for JUSS Marketing, signed Megan\. Ours from now on/.test(form) && !(await chp.$('.bksheet .chips[data-name=bksrc]')),
+    'Rebook: "🤖 Still Megan\'s (from Hyrre · Hirematic)… signed Megan. Ours from now on", no "where did they apply"');
   await shot(chp, 'h4-rebook-megan');
   await chp.click('.bksheet [data-day="2026-10-30"]'); await chp.click('#bksave'); await chp.waitForSelector('.bksheet a[data-kind=confirm]');
   const confMsg = decodeURIComponent((await chp.getAttribute('.bksheet a.btn.wa[data-kind=confirm]', 'href')).split('?text=')[1]);
-  ok(/booked in/.test(confMsg) && /30th October/.test(confMsg) && /Kind regards,\n\*Christie \/ Megan\*\n/.test(confMsg), 'then the confirmation for Fri 30th, signed *Christie / Megan*');
+  ok(/booked in/.test(confMsg) && /30th October/.test(confMsg) && /Kind regards,\n\*Megan\*\n/.test(confMsg), 'then the confirmation for Fri 30th, signed *Megan*');
   let all = (await api(rubal, 'bookingList', {})).items;
   const re = all.find(b => b.rebook_of === aSent.id);
   ok(re && re.booked_by === 'Megan Hyrre' && re.booked_by_id === meganId && re.source === 'Hirematic' && !re.hyrre_id && re.slot_date === '2026-10-30' && re.status === 'booked' &&
@@ -487,12 +490,12 @@ const FIRST = [
   const wPage = await cctx.newPage(); await wPage.goto(APP + 'index.html?c=bookwel'); await wPage.waitForSelector('[data-bk]');
   await wPage.waitForTimeout(1000);
   ok(!(await wPage.$('#bkwel')) && !(await wPage.$('.bkwelo')) && !(await wPage.$('.sheet-back')) && !/welcome/i.test(await wPage.innerText('#page')),
-    'the office phone (Christie): no "👋 Welcome Megan\'s new bookings" button on Book Appts; an old "to welcome" alert tapped just opens Book Appts');
+    'the office phone (Olive): no "👋 Welcome Megan\'s new bookings" button on Book Appts; an old "to welcome" alert tapped just opens Book Appts');
   await rp.reload(); await rp.waitForSelector('.tabbar button'); await rp.click('.tabbar button[data-tab=book]'); await rp.waitForSelector('[data-bk]');
   ok(!(await rp.$('.bkwelo')) && !/to welcome/i.test(await rp.innerText('#page')), 'Rubal\'s phone: no "… to welcome" line either');
   // Nina's booking (tomorrow): a reminder to send, no welcome; the reminder's send screen shows the card they'll see
   await wPage.click('#bknext'); await wPage.waitForSelector('[data-bk="' + nina.id + '"]'); await wPage.click('[data-bk="' + nina.id + '"]'); await wPage.waitForSelector('.bksheet #bkr');
-  ok(!(await wPage.$('.bksheet #bkw')) && !/welcome/i.test(await wPage.innerText('.bksheet')), 'her booking: "📲 Send a reminder · signed Christie / Megan", no "Send the welcome"');
+  ok(!(await wPage.$('.bksheet #bkw')) && !/welcome/i.test(await wPage.innerText('.bksheet')), 'her booking: "📲 Send a reminder · signed Megan", no "Send the welcome"');
   await wPage.click('.bksheet #bkr'); await wPage.waitForSelector('.bksheet .wacard');
   const SITE = require('../site.json').url;
   const bHtml = fs.readFileSync(path.join(__dirname, '..', '..', 'join', 'b.html'), 'utf8'), ogDesc = (/property="og:description" content="([^"]*)"/.exec(bHtml) || [])[1];
@@ -521,7 +524,7 @@ const FIRST = [
   const remOf = async who => decodeURIComponent((await wPage.getAttribute('.bksheet .trow:has-text("' + who + '") a.btn[data-kind=remind]', 'href')).split('?text=')[1]);
   const ninaRem = await remOf('Nina Patel'), kimRem = await remOf('Kim Lee');
   ok(/0 of 2 sent/.test(await wPage.innerText('.bksheet')) && /✅ You’re confirmed\. Anything changes, just message me\.\n\nKind regards,/.test(ninaRem) && /🗺️ Tap for directions: https:\/\/maps\.app\.goo\.gl\//.test(ninaRem) &&
-    !/\/b\//.test(ninaRem) && !/Confirm your spot/.test(ninaRem) && /\*Christie \/ Megan\*\nIn association with \*JUSS Marketing Ltd\*$/.test(ninaRem) && /🤝 \*Rubal or Jess\* will be hosting and expecting you/.test(ninaRem),
+    !/\/b\//.test(ninaRem) && !/Confirm your spot/.test(ninaRem) && /\*Megan\*\nIn association with \*JUSS Marketing Ltd\*$/.test(ninaRem) && /🤝 \*Rubal or Jess\* will be hosting and expecting you/.test(ninaRem),
     'her reminder is still to send ("0 of 2 sent"), and as she\'s confirmed it says so: no link of hers to confirm with, the map link stays');
   ok(/\n👉 Confirm your spot: https:\/\/[^\n]+\/b\/[a-hjkmnp-z2-9]{8}\n\n📅/.test(kimRem) && (kimRem.match(/https?:\/\//g) || []).length === 2 && /🗺️ Tap for directions: https:\/\/maps\.app\.goo\.gl\//.test(kimRem) &&
     kimRem.indexOf('/b/') < kimRem.indexOf('maps.app.goo.gl') && !/still coming|Tap \*CONFIRM/i.test(kimRem), 'Kim (not confirmed): the surer wording, her own link first, then the map link');

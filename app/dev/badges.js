@@ -48,7 +48,7 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   await api(angad, 'saveUser', { user: { name: 'Abdullahi Ahmed', email: 'abdullahi@example.com', company: 'JUSS', roles: ['booker'], active: true } });
   const booker = await loginApi('abdullahi@example.com');
   await api(angad, 'saveUser', { user: { name: 'Christie Zammit', email: 'christie@example.com', company: 'JUSS', roles: ['booker', 'admin'], active: true } });
-  // Jess, Rubal and Christie make the badges, nobody else (Angad, 10 Nov: "these three people only")
+  // Jess and Rubal make the badges, nobody else (Angad, 10 Nov: "these three people only"; the third, Christie, left on 2 Dec)
   const jess = await loginApi('jess@linkmarketing.org.uk'), rubal = await loginApi('rubal@jussmarketing.co.uk');
   const christie = await loginApi('christie@example.com'), satpal = await loginApi('satpal@jussmarketing.co.uk');
 
@@ -83,11 +83,11 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   }
 
   console.log('who can');
-  for (const [who, t] of [['a booker', booker], ['Angad (an admin)', angad], ['Satpal (an admin)', satpal]]) {
-    const no = []; for (const a of ['badgeList', 'saveBadge', 'badgesPrinted', 'badgeArt', 'saveBadgeArt']) no.push(/Only Jess, Rubal and Christie make badges/.test(await refused(t, a, { id: S.Sara.id, badge_no: '1', ids: [S.Sara.id], art: {} })));
+  for (const [who, t] of [['a booker', booker], ['Angad (an admin)', angad], ['Satpal (an admin)', satpal], ['Christie (an admin, off the badge team since she left)', christie]]) {
+    const no = []; for (const a of ['badgeList', 'saveBadge', 'badgesPrinted', 'badgeArt', 'saveBadgeArt']) no.push(/Only Jess and Rubal make badges/.test(await refused(t, a, { id: S.Sara.id, badge_no: '1', ids: [S.Sara.id], art: {} })));
     ok(no.every(Boolean) && !(await api(t, 'me', {})).badges, who + ' can\'t: no list, numbers, printing or artwork, and no Badges button');
   }
-  for (const [who, t] of [['Jess', jess], ['Rubal', rubal], ['Christie', christie]])
+  for (const [who, t] of [['Jess', jess], ['Rubal', rubal]])
     ok((await api(t, 'me', {})).badges && (await api(t, 'badgeList', {})).rows.length > 0, who + ' can, from their own account');
 
   console.log('the list');
@@ -312,9 +312,9 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   await p.waitForFunction(() => { const t = Array.from(document.querySelectorAll('.bdrow')).find(r => /Sara/.test(r.innerText)).innerText; return /Ready to print/.test(t) && !/Printed/.test(t); });
   ok(named(await rowsNow(), 'Sara').badge_printed_at === '' && named(await rowsNow(), 'Sara').badge_no === '90147' && await p.$eval(rowOf('Sara Adeyemi') + ' .bdpick', el => el.checked),
     'a number corrected after printing: not "printed" any more, and ticked for the next print (it used to stay "✓ Printed" and be left out)');
-  // Harvey's number and photo are corrected on another phone (the office one) while this page is open. Print fetches both again.
-  await api(christie, 'saveBadge', { id: S.Harvey.id, badge_no: '90139' });
-  await api(christie, 'saveStarterPhoto', { id: S.Harvey.id, data: await fakePhoto(200) });
+  // Harvey's number and photo are corrected on another phone (Rubal's) while this page is open. Print fetches both again.
+  await api(rubal, 'saveBadge', { id: S.Harvey.id, badge_no: '90139' });
+  await api(rubal, 'saveStarterPhoto', { id: S.Harvey.id, data: await fakePhoto(200) });
   const calls = []; const onReq = r => { if (/\/api$/.test(r.url())) { try { calls.push(JSON.parse(r.postData()).action); } catch (e) { /* not ours */ } } };
   p.on('request', onReq);
   ok(await p.inputValue(har) === '90133', 'another phone corrects Harvey\'s number and retakes his photo: this page, opened before, still shows the old 90133');
@@ -390,7 +390,7 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   await actx.addInitScript(t => { try { localStorage.setItem('lr_tok', JSON.stringify(t)); } catch (e) {} }, angad);
   const ap = await actx.newPage(); await ap.goto(APP + 'index.html'); await ap.waitForSelector('.tabbar button');
   await ap.click('.tabbar button[data-tab=academy]'); await ap.waitForSelector('#goAvail');
-  ok(!(await ap.$('#goBadges')), 'Angad\'s Day 1 tab: Availability, no Badges button (Jess, Rubal and Christie only)');
+  ok(!(await ap.$('#goBadges')), 'Angad\'s Day 1 tab: Availability, no Badges button (Jess and Rubal only)');
   await actx.close();
 
   console.log('the artwork as a file, however the phone saved it');
@@ -400,6 +400,20 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   ok(await toastIs(/Badge artwork in ✓/), 'the artwork file still goes in, saved as .txt with a byte-order mark (as phones sometimes do)');
 
   await browser.close();
+
+  console.log('Christie left the business (Angad, 2 Dec 2026)');
+  // "Take her off every communication and every access": from 2 Dec the daily upkeep switches her off, once. Before then it doesn't
+  const offNow = async () => { const u = (await api(angad, 'listUsers')).users.find(x => x.name === 'Christie Zammit'); return !(u.active === true || u.active === 'TRUE'); };
+  await post('/dev/run', { fn: 'keepWarm' });
+  ok(!(await offNow()) && (await api(christie, 'me', {})).user.name === 'Christie Zammit', 'before 2 Dec: Christie is on and can log in (the one-off waits for the day she left)');
+  await setTime('2026-12-02T09:00:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
+  const meOff = await post('/api', { action: 'me', token: christie });
+  const left = (await post('/dev/eval', { js: "JSON.stringify(readTable('Log').filter(l => l.action === 'user_deactivate' && /^Christie Zammit \\(left the business on 2 Dec 2026/.test(l.detail)).length)" })).out;
+  ok(await offNow() && !meOff.ok && meOff.auth === true && JSON.parse(left) === 1,
+    '2 Dec: she\'s switched off (her record stays, so her past weeks keep her name), her login stops at once, and the Log says so once');
+  await post('/dev/eval', { js: "(() => { const r = readTable('Users').filter(o => o.name === 'Christie Zammit')[0]; r.active = 'TRUE'; writeRow('Users', r); usersChanged(); return 1; })()" });
+  await post('/dev/run', { fn: 'keepWarm' });
+  ok(!(await offNow()), 'it runs once only: switched back on by an admin, the next day\'s upkeep leaves her on');
   require('./watch').report(pageErrors); passed++;
   console.log('\nALL ' + passed + ' BADGE CHECKS PASSED (' + (process.env.JL_BACKEND === 'pg' ? 'Supabase back end' : 'Google back end') + ')');
   process.exit(0);

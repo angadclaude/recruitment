@@ -28,7 +28,7 @@ const CONFIG = {
   THANKS_TEAM: { LINK: 'jess@linkmarketing.org.uk', JUSS: 'rubal@jussmarketing.co.uk' },  // recruitment team: thank-yous (either can send LINK or JUSS) + non-qualifier alerts
   // Also on the recruitment team (they work for both companies): send thank-yous, congratulations and welcome emails for either one,
   // choosing LINK or JUSS before they send. Jess and Rubal (above) are always on it and keep their reminders.
-  RECRUIT_TEAM: ['Christie Zammit'],  // anyone else who sends for both companies, by email or (on a shared mailbox) by name: Christie, the new recruiter in Fiza's place (Angad, 5 Nov)
+  RECRUIT_TEAM: [],  // anyone else who sends for both companies, by email or (on a shared mailbox) by name. Christie Zammit (5 Nov to 2 Dec 2026) left the business on 2 Dec
   THANKS_TIME: '12:00',           // every day: "N thank-you messages to send" to Jess / Rubal (only if there are any)
   DAY1_REMIND_TIME: '10:00',      // on a BA Academy Day 1: Jess / Rubal get "N starters to remind" (Day 1 tab → Send reminders)
   DIGEST_TIME: '18:00',           // Mon–Thu: each booker's round-up of their day
@@ -37,12 +37,16 @@ const CONFIG = {
   CHASE_DAYS: 14,                 // Chase tab: appointments from the last 2 weeks stay on it until they're dealt with; a missed or unticked Day 1 for 2 weeks from that Day 1
   // Booking a presentation straight after the call (Angad, 23 Oct): these three book applicants (Teamtailor CVs) from the app,
   // which writes the confirmation, the evening-before reminder and "sorry we missed you", and check-in finds the booking.
-  BOOK_TEAM: ['angad@linkmarketing.org.uk', 'jess@linkmarketing.org.uk', 'rubal@jussmarketing.co.uk', 'Christie Zammit'],  // a name for someone on a shared mailbox (never a team member's email here)
+  BOOK_TEAM: ['angad@linkmarketing.org.uk', 'jess@linkmarketing.org.uk', 'rubal@jussmarketing.co.uk'],  // a name for someone on a shared mailbox (never a team member's email here). Christie left 2 Dec
   // Someone who left: until the date, a check-in that names them (or picks them from an old list) is credited to who took
   // over, as if an admin had moved it (Angad, 26 Oct: Fiza left; anyone in for her that week is Angad's). After it: no booker.
   // Their earlier appointments stay theirs (who booked an appointment never changes after the fact: Angad, 27 Oct); the alerts
   // about them go to who took over instead (successorOf), with no end date.
-  HANDOVER: [{ from: 'Fiza Iqbal', also: ['Fiza', 'Fizza'], to: 'angad@linkmarketing.org.uk', until: '2026-11-01' }],
+  // Christie Zammit left on 2 Dec 2026 (Angad: "she has left the business as of today… take her off every communication and every
+  // access"): anyone in that week who names her is Rubal's, and the alerts about her candidates go to Rubal (my call, not his: Rubal
+  // runs JUSS recruitment and already takes Megan's; flip `to` if he says).
+  HANDOVER: [{ from: 'Fiza Iqbal', also: ['Fiza', 'Fizza'], to: 'angad@linkmarketing.org.uk', until: '2026-11-01' },
+    { from: 'Christie Zammit', also: ['Christie', 'Christy', 'Christy Zammit'], to: 'Rubal Oshan', until: '2026-12-06' }],
   BOOK_CO: 'JUSS',                // every applicant applies to JUSS Marketing, whoever books them
   BOOK_TIME: '10:00',             // presentations: Mon–Fri at 10:00
   BOOK_REMIND_TIME: '18:00',      // the evening before (Sunday for Monday's): whoever booked them gets "N to remind for tomorrow"
@@ -55,7 +59,7 @@ const CONFIG = {
   // within 5 minutes, with a phone alert to the people who call them (webAlerts). The email to the recruitment inbox carries on as before.
   // People are named here by their name in the app, never by an address (this repo is public).
   WEB: {
-    CALLERS: ['Rubal Oshan', 'Jess Grace', 'Christie Zammit'],  // alerted for each new applicant
+    CALLERS: ['Rubal Oshan', 'Jess Grace'],  // alerted for each new applicant (Christie too until she left, 2 Dec)
     STALLED_ALSO: ['Angad Oshan'],  // …and he hears too, once, when nobody has called or booked after STALL_MIN working minutes
     ALERT_FROM: '08:00', ALERT_TO: '20:00',  // alerts go between these, every day; anyone who applies overnight arrives in one alert at ALERT_FROM
     WORK_FROM: '09:00', WORK_TO: '18:00', STALL_MIN: 60,  // "one working hour": Monday to Friday between these
@@ -72,14 +76,17 @@ const CONFIG = {
   // MARK_FROM: from this day the pulls also mark Hyrre's attended / no-show from our check-ins (Script Property HYRRE_MARK_FROM wins);
   // MARK_PULL: the first pull after the presentation (the scheduled tasks run at 08:45, 15:45 and 16:45; 11:45 until 2 Dec 2026).
   HYRRE: { PIPELINE: '403', BOOKER: 'Megan Hyrre', ALERTS_TO: ['rubal@jussmarketing.co.uk', 'jess@linkmarketing.org.uk'], LATE: '09:15', MARK_FROM: '2026-11-02', MARK_PULL: '15:45',
-    MANAGER: 'Christie Zammit' },  // manages Megan (Angad, 5 Nov): Megan's alerts reach her too, and what she sends for Megan's bookings is signed "Christie / Megan"
+    // Whoever has the office phone (the number Hyrre's texts come from), by name: only they send Megan's, and her alerts reach them too.
+    // Nobody since Christie Zammit left (2 Dec 2026): the booking team sends Megan's, all signed plain "Megan" (Angad, 2 Dec).
+    MANAGER: '' },
   D1_RESULTS_TIME: '09:00',       // the morning after a Day 1: the results to admins (Angad's Tuesday list, 27 Oct)
   D1_RESULTS_FROM: '2026-11-02',  // the first Day 1 with FR / HF set in the app (26 Oct's were only on paper): no alert with a wrong split
-  OFFICE_BOOKERS: ['Fiza Iqbal', 'Christie Zammit'],  // with the admins, "Office" in the results' starts by booker (bookings made from the office)
+  OFFICE_BOOKERS: ['Fiza Iqbal', 'Christie Zammit'],  // with the admins, "Office" in the results' starts by booker (bookings made from the office). Both have left: kept so their past weeks read as they happened
   // Badges (Angad, 10 Nov: printed from the app, not Canva): NDCS's expiry unless one is typed for them. HelloFresh's is on its artwork.
   BADGE_EXPIRY: { FR: '2027-03-31' },
-  // Who makes them (Angad, 10 Nov: "Jess and Rubal and Christy should be able to do it from their accounts, these three people only"), by name
-  BADGE_TEAM: ['Jess Grace', 'Rubal Oshan', 'Christie Zammit'],
+  // Who makes them (Angad, 10 Nov: "Jess and Rubal and Christy should be able to do it from their accounts, these three people only"), by name.
+  // Christie left on 2 Dec 2026
+  BADGE_TEAM: ['Jess Grace', 'Rubal Oshan'],
   AVAIL_REMIND_TIME: '18:00',     // after Tuesday's 2-3pm one-to-ones: done vs missing → admins (all starters) and each coach (their own)
   EMAIL_ALERTS: false,            // true = also email every alert. Push is used when OneSignal keys are set.
   SESSION_DAYS: 30,               // staff stay logged in for this long
@@ -1192,12 +1199,12 @@ function me(req, u) {
     recruitTeam: recruitTeam(),
     welcomeFrom: isAdmin(u) ? welcomeFromInfo(u) : null,
     bookTeam: bookTeam(),
-    badges: canBadge(u),  // Day 1 → 🪪 Badges: Jess, Rubal and Christie only
+    badges: canBadge(u),  // Day 1 → 🪪 Badges: the badge team only (Jess, Rubal)
     book: { time: CONFIG.BOOK_TIME, co: CONFIG.BOOK_CO, missed: CONFIG.BOOK_MISSED_TIME, sources: BOOK_SOURCES,
       hosts: CONFIG.BOOK_HOSTS, lengthMin: CONFIG.BOOK_LENGTH_MIN,  // "Rubal or Jess will be hosting…", "done by 11:30"
       webWhy: WEB_WHY, webDays: CONFIG.WEB.CARD_DAYS,  // website applicants: the reasons for "Not going ahead", and how long they stay on the card
       hyrre: canBook(u) ? hyrreInfo() : null, hyrreBy: CONFIG.HYRRE.BOOKER,  // the last pull from Hyrre (Book Appts)
-      hyrreManager: isHyrreManager(u),  // manages Megan: what they send for her bookings is signed "Christie / Megan"
+      hyrreManager: isHyrreManager(u),  // has the office phone: the only one who sends Megan's (nobody since 2 Dec)
       hyrreSender: (hyrreSender() || {}).name || '',  // set: only that person sends Megan's (the office phone); everyone else sees who does
       hyrreMarks: hyrreMarking(todayStr()) ? CONFIG.HYRRE.MARK_PULL : '' },  // its no-shows are marked in Hyrre by the pull at this time
   };
@@ -1688,6 +1695,26 @@ function saveUser(req, u) {
   return Object.assign(saved, { linked: linked, moved: moved, took_email_from: tookFrom });
 }
 
+/** Once (Angad, 2 Dec 2026: "she has left the business as of today… take her off every communication and every access"): Christie
+ *  Zammit is switched off, as Team → Delete does for someone with candidates. Her record stays, so her past weeks keep her name and
+ *  her bookings stay Office; her logins stop at once (userFromToken refuses anyone switched off), and nothing reaches her any more
+ *  (notify sends a switched-off person's alerts to whoever took over: CONFIG.HANDOVER, Rubal). Her email (the shared recruitment
+ *  mailbox) stays on the record until someone is added with it: Add a person moves it across by itself. Never before 2 Dec, so the
+ *  test runs, which build their own Christie on earlier days, aren't touched. */
+function christieLeft() {
+  if (todayStr() < '2026-12-02') return;
+  const p = PropertiesService.getScriptProperties();
+  if (p.getProperty('CHRISTIE_LEFT')) return;
+  withLock(() => {
+    if (p.getProperty('CHRISTIE_LEFT')) return;
+    delete MEMO.Users;
+    const rec = readTable('Users').filter(o => normName(o.name) === normName('Christie Zammit'))[0];
+    p.setProperty('CHRISTIE_LEFT', nowStr() + ' · ' + (!rec ? 'no record' : truthy(rec.active) ? 'switched off' : 'already off'));
+    if (!rec || !truthy(rec.active)) return;
+    rec.active = ''; writeRow('Users', rec); usersChanged();
+    log({ name: 'App' }, 'user_deactivate', '', rec.name + ' (left the business on 2 Dec 2026: access and alerts off)');
+  });
+}
 /** Once (Angad, 5 Nov): on 4 Nov Fiza's switched-off record (the shared recruitment mailbox) was renamed to Christie Zammit, the new
  *  recruiter, instead of adding her: the rename put Christie's name on every appointment Fiza ever booked, the record stayed switched
  *  off, so Christie couldn't log in, and "Add a person" refused her email as already used. Fiza's record gets her name back (and so do
@@ -1772,7 +1799,7 @@ function alertable(b) { return truthy(b.active) ? !!b.email : successorsOf(b).le
 function whose(b, title) { return truthy(b.active) ? title : title + ' (' + b.name.split(' ')[0] + '\'s)'; }
 /** Who takes someone's alerts once they're switched off: whoever took over from them (CONFIG.HANDOVER, any date), else nobody. */
 function successorOf(u) { return successorsOf(u)[0] || null; }
-/** Everyone who takes someone's alerts: Megan Hyrre's go to CONFIG.HYRRE.ALERTS_TO (Rubal, Jess) and whoever manages her (Christie);
+/** Everyone who takes someone's alerts: Megan Hyrre's go to CONFIG.HYRRE.ALERTS_TO (Rubal, Jess) and whoever has the office phone (nobody since 2 Dec);
  *  anyone else's to who took over. */
 function successorsOf(u) {
   const by = who => usersAll().filter(v => truthy(v.active) && who.some(e => namedAs(v, e)));
@@ -2115,7 +2142,7 @@ function restoreStarter(req, u) {
 // artwork (the team's own badge with the photo, name and numbers left blank, cut from their Canva files) goes in once from a
 // file and lives in the app's settings, admins only: never in this repo, which is public (it carries a signature and logos).
 const BADGE_WEEKS = 6, BADGE_WEEKS_MAX = 26;  // Day 1 weeks on the list (the client's numbers can take a few weeks); 6 months for a reprint
-/** Jess, Rubal and Christie (CONFIG.BADGE_TEAM), switched on: nobody else, admins included. */
+/** The badge team (CONFIG.BADGE_TEAM: Jess, Rubal), switched on: nobody else, admins included. */
 function canBadge(u) { return !!u && truthy(u.active) && CONFIG.BADGE_TEAM.some(n => normName(n) === normName(u.name)); }
 function badgeTeamOnly() { const f = CONFIG.BADGE_TEAM.map(n => n.split(' ')[0]); return 'Only ' + f.slice(0, -1).join(', ') + (f.length > 1 ? ' and ' : '') + f[f.length - 1] + ' make badges.'; }
 const BADGE_ART = { ndcs: 'BADGE_ART_NDCS', hf: 'BADGE_ART_HF', hfBack: 'BADGE_ART_HF_BACK', tmm: 'BADGE_ART_TMM' };
@@ -2638,6 +2665,7 @@ function keepWarm() {
   try { companyFollowsBooker(); } catch (e) { console.error(e); }  // once
   try { brandTapUndone(); } catch (e) { console.error(e); }  // once
   try { fizaRecordRestored(); } catch (e) { console.error(e); }  // once
+  try { christieLeft(); } catch (e) { console.error(e); }  // once, from 2 Dec 2026
   try { maybeAvailReminder(); } catch (e) { console.error(e); }
   try { maybeDay1Results(); } catch (e) { console.error(e); }
   try { maybeDailyDigest(); } catch (e) { console.error(e); }  // each on its own: one failing never stops the rest
@@ -2994,7 +3022,7 @@ function bookTeam() {
   const list = (CONFIG.BOOK_TEAM || []).map(e => String(e).toLowerCase()), emails = list.filter(e => e.indexOf('@') >= 0), names = list.filter(e => e.indexOf('@') < 0).map(normName);
   return usersAll().filter(x => truthy(x.active) && (emails.indexOf(String(x.email).toLowerCase()) >= 0 || names.indexOf(normName(x.name)) >= 0)).map(x => ({ id: x.id, name: x.name }));
 }
-/** Whoever manages Megan (CONFIG.HYRRE.MANAGER, by name: Christie Zammit since 5 Nov). */
+/** Whoever has the office phone and sends Megan's (CONFIG.HYRRE.MANAGER, by name: Christie Zammit from 5 Nov to 2 Dec 2026; nobody since). */
 function isHyrreManager(u) { return !!u && !!CONFIG.HYRRE.MANAGER && normName(u.name) === normName(CONFIG.HYRRE.MANAGER); }
 /** Whoever manages Megan, while they're switched on. Only they send Megan's messages, from the office phone (Angad, 9 Nov: Rubal sent
  *  one signed Megan from her own phone, "it confuses somebody"). Nobody on: everyone on the booking team sends them, as before. */
@@ -3224,9 +3252,9 @@ function remindAlerts(rows, when, day) {
   rows.forEach(b => { (by[b.booked_by_id] = by[b.booked_by_id] || []).push(b); });
   Object.keys(by).forEach(id => {
     const list = by[id], hy = id === HYRRE_BOOKER_ID, mgr = hy ? hyrreSender() : null;
-    // Megan's go to whoever sends them (the office phone, Christie); with nobody managing Megan, to Rubal and Jess as before
+    // Megan's go to whoever sends them (the office phone); with nobody named for it (since 2 Dec), to Rubal and Jess
     notify([mgr || userById(id)], '📲 ' + list.length + (hy ? ' of ' + megan + '\'s' : '') + ' to remind for ' + when, DAYS_LONG[weekday(day)] + '\'s ' + CONFIG.BOOK_TIME + ' presentation: ' +
-      list.map(b => b.first_name + (b.confirmed_at ? ' ✅' : ' ⏳')).join(', ') + '. Tap to send the reminders, signed ' + (hy ? (mgr ? mgr.name.split(' ')[0] + ' / ' : '') + megan : 'by you') + '.', 'bookrem');
+      list.map(b => b.first_name + (b.confirmed_at ? ' ✅' : ' ⏳')).join(', ') + '. Tap to send the reminders, signed ' + (hy ? megan : 'by you') + '.', 'bookrem');
   });
 }
 /** BOOK_MISSED_TIME on the day: whoever booked them hears who didn't come, with a "sorry we missed you" to send. */
@@ -3244,7 +3272,7 @@ function maybeMissedBookings() {
     // Hyrre's too (Angad, 30 Oct): our WhatsApp (signed Megan for hers) and rebook here, on top of what Hyrre does. They're marked
     // absent in Hyrre by the next pull (hyrreMarks) and Hyrre sends its rebook link as usual; or by hand before that went live
     const names = hy.length === list.length ? 'them' : firstNames(hy.map(b => ({ full_name: b.first_name })), 6);
-    // Megan's: to whoever sends them (the office phone, Christie); with nobody managing Megan, to Rubal and Jess as before
+    // Megan's: to whoever sends them (the office phone); with nobody named for it (since 2 Dec), to Rubal and Jess
     notify([(id === HYRRE_BOOKER_ID && hyrreSender()) || userById(id)], '😕 ' + list.length + ' didn\'t come today', firstNames(list.map(b => ({ full_name: b.first_name })), 6) +
       ' didn\'t check in for the ' + CONFIG.BOOK_TIME + ' presentation. Tap to send "sorry we missed you" and rebook them.' +
       (hy.length ? (auto ? ' The ' + CONFIG.HYRRE.MARK_PULL + ' pull marks ' + names + ' absent in Hyrre, and Hyrre sends its rebook link as usual.'
