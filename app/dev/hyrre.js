@@ -335,9 +335,9 @@ const FIRST = [
   await setTime('2026-10-29T10:40:00+00:00');
   n0 = (await getJson('/dev/pushes')).length; await post('/dev/run', { fn: 'keepWarm' });
   const pm = await pushesSince(n0), ma = to(pm, christie.id).find(p => /^Aisha didn't check in/.test(p.body.contents.en));
-  ok(ma && /Tap to send "sorry we missed you" and rebook them\. The 11:45 pull marks them absent in Hyrre, and Hyrre sends its rebook link as usual\.$/.test(ma.body.contents.en) && !/Shift \+ click/.test(ma.body.contents.en) &&
+  ok(ma && /Tap to send "sorry we missed you" and rebook them\. The 15:45 pull marks them absent in Hyrre, and Hyrre sends its rebook link as usual\.$/.test(ma.body.contents.en) && !/Shift \+ click/.test(ma.body.contents.en) &&
     !to(pm, rubalId).some(p => /^Aisha didn't check in/.test(p.body.contents.en)) && !to(pm, jessId).some(p => /^Aisha didn't check in/.test(p.body.contents.en)),
-    'Thu 10:40, marking on: Megan\'s no-show (Aisha) → Christie only: "Tap to send \"sorry we missed you\" and rebook them. The 11:45 pull marks them absent in Hyrre…"');
+    'Thu 10:40, marking on: Megan\'s no-show (Aisha) → Christie only: "Tap to send \"sorry we missed you\" and rebook them. The 15:45 pull marks them absent in Hyrre…"');
   await rp.reload(); await rp.waitForSelector('.tabbar button');
   await rp.click('.tabbar button[data-tab=book]'); await rp.waitForSelector('.bkrow');
   const afterR = await rp.$eval('.bkrow:has-text("Aisha Khan")', el => el.innerText);
@@ -347,7 +347,7 @@ const FIRST = [
   await chp.reload(); await chp.waitForSelector('.tabbar button');
   await chp.click('.tabbar button[data-tab=book]'); await chp.waitForSelector('.bkrow');
   const after = await chp.$eval('.bkrow:has-text("Aisha Khan")', el => el.innerText);
-  ok(/Didn't come/.test(after) && /The 11:45 pull marks them absent in Hyrre, and Hyrre sends its rebook link as usual\./.test(after) &&
+  ok(/Didn't come/.test(after) && /The 15:45 pull marks them absent in Hyrre, and Hyrre sends its rebook link as usual\./.test(after) &&
     await chp.$('.bkrow:has-text("Aisha Khan") a[data-kind=missed]') && await chp.$('.bkrow:has-text("Aisha Khan") [data-bkre]'),
     'on the office phone: Aisha "didn\'t come" with 💬 Sorry we missed you and 📅 Rebook (Angad, 30 Oct), and what Hyrre does');
   await shot(chp, 'h3-didnt-come', true);
@@ -379,7 +379,7 @@ const FIRST = [
   const m5 = await api('', 'hyrreImport', { ticket: await ticket(), pipeline: '403', window: WINDOW, items: second });
   ok(JSON.stringify(m5.marks.find(m => m.id === 'h1')) === JSON.stringify({ id: 'h1', status: 'no_show' }) &&
     JSON.stringify(m5.marks.find(m => m.id === 'h5')) === JSON.stringify({ id: 'h5', status: 'no_show' }),
-    '11:45 pull: Aisha (rebooked here) is still marked no-show in Hyrre, like Eva: Hyrre does what it does (Angad, 30 Oct)');
+    '15:45 pull: Aisha (rebooked here) is still marked no-show in Hyrre, like Eva: Hyrre does what it does (Angad, 30 Oct)');
   const pull = fs.readFileSync(path.join(__dirname, '..', '..', 'scripts', 'hyrre-pull.js'), 'utf8');
   ok(/ask_rebook: m\.status === 'no_show' \}/.test(pull), 'the pull marks Hyrre the way its own appointment box does (a no-show asked to rebook), nothing more');
   n0 = (await getJson('/dev/pushes')).length;
@@ -440,7 +440,7 @@ const FIRST = [
   await kPage.goto(APP + 'booked.html?t=' + kTok + '&n=Kim&d=2026-11-03');
   await kPage.waitForFunction(() => /has been and gone/.test(document.body.innerText));
   ok(!(await kPage.$('#conf')) && !/locked in/.test(await kPage.innerText('body')), 'her page: "Tuesday 3rd November has been and gone. Reply to the message… and we\'ll book you another day", no Confirm button');
-  // 11:45 pull: Hyrre has her approved for Thursday. Tuesday's stays a "didn't come" (📅 Rebooked); Thursday's is added
+  // 15:45 pull: Hyrre has her approved for Thursday. Tuesday's stays a "didn't come" (📅 Rebooked); Thursday's is added
   await setTime('2026-11-03T11:16:00+00:00');
   const p9 = await api('', 'hyrreImport', { ticket: await ticket(), pipeline: '403', window: WINDOW, items: fri.concat([item('h10', 'Kim Lee', '07700900210', '2026-11-05')]) });
   rows = (await api(chrisTok, 'bookingList', {})).items;
