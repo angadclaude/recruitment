@@ -84,7 +84,7 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
 
   console.log('who can');
   for (const [who, t] of [['a booker', booker], ['Angad (an admin)', angad], ['Satpal (an admin)', satpal], ['Christie (an admin, off the badge team since she left)', christie]]) {
-    const no = []; for (const a of ['badgeList', 'saveBadge', 'badgesPrinted', 'badgeArt', 'saveBadgeArt']) no.push(/Only Jess and Rubal make badges/.test(await refused(t, a, { id: S.Sara.id, badge_no: '1', ids: [S.Sara.id], art: {} })));
+    const no = []; for (const a of ['badgeList', 'saveBadge', 'badgesPrinted', 'badgeArt', 'saveBadgeArt']) no.push(/Only Jess, Rubal and Renzy make badges/.test(await refused(t, a, { id: S.Sara.id, badge_no: '1', ids: [S.Sara.id], art: {} })));
     ok(no.every(Boolean) && !(await api(t, 'me', {})).badges, who + ' can\'t: no list, numbers, printing or artwork, and no Badges button');
   }
   for (const [who, t] of [['Jess', jess], ['Rubal', rubal]])
@@ -411,9 +411,27 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   const left = (await post('/dev/eval', { js: "JSON.stringify(readTable('Log').filter(l => l.action === 'user_deactivate' && /^Christie Zammit \\(left the business on 2 Dec 2026/.test(l.detail)).length)" })).out;
   ok(await offNow() && !meOff.ok && meOff.auth === true && JSON.parse(left) === 1,
     '2 Dec: she\'s switched off (her record stays, so her past weeks keep her name), her login stops at once, and the Log says so once');
+
+  console.log('Renzy in Christie\'s place (Angad, 3 Dec 2026: "same access as Christie had")');
+  // Renzy, a JUSS booker on her own email, takes the shared recruitment mailbox (Christie's, here christie@example.com) and admin, once, from 3 Dec
+  await api(angad, 'saveUser', { user: { name: 'Renzy Mendes', email: 'renzy@example.com', company: 'JUSS', roles: ['booker'], active: true } });
+  const renzy = await loginApi('renzy@example.com');
+  const userOf = async n => (await api(angad, 'listUsers')).users.find(x => x.name === n);
+  const mails0 = (await getJson('/dev/mail')).length;
+  await setTime('2026-12-03T09:00:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
+  const rz = await userOf('Renzy Mendes'), chNow = await userOf('Christie Zammit'), meRz = await api(renzy, 'me', {});
+  const setupMail = (await getJson('/dev/mail')).slice(mails0).filter(m => m.to === 'christie@example.com' && /Set up/.test(m.subject)).length;
+  const saveLogs = JSON.parse((await post('/dev/eval', { js: "JSON.stringify(readTable('Log').filter(l => l.action === 'user_save').map(l => l.detail))" })).out);
+  ok(rz.email === 'christie@example.com' && rz.roles.indexOf('admin') >= 0 && rz.roles.indexOf('booker') >= 0 && (rz.active === true || rz.active === 'TRUE') && !chNow.email &&
+    meRz.user.id === rz.id && meRz.badges && meRz.book.hyrreManager === true && meRz.recruitTeam.some(t => t.id === rz.id) && meRz.bookTeam.some(t => t.id === rz.id) && setupMail === 1 &&
+    saveLogs.includes('Christie Zammit: email moved to Renzy Mendes (switched off)') && saveLogs.some(l => /^Renzy Mendes booker,admin active=TRUE/.test(l)) && !saveLogs.some(l => /renzy@|christie@/.test(l)),
+    '3 Dec: Renzy\'s own record is booker + admin on the recruitment mailbox (moved off Christie\'s switched-off record), still logged in, with badges, Book Appts, the recruitment team and Megan\'s office phone; the setup email goes to the mailbox; the Log never says an address');
+  await post('/dev/eval', { js: "(() => { const r = readTable('Users').filter(o => o.name === 'Renzy Mendes')[0]; r.roles = 'booker'; writeRow('Users', r); usersChanged(); return 1; })()" });
+  await post('/dev/run', { fn: 'keepWarm' });
+  ok((await userOf('Renzy Mendes')).roles.join() === 'booker', 'Renzy\'s runs once only too: admin taken off by hand, the next upkeep leaves it off');
   await post('/dev/eval', { js: "(() => { const r = readTable('Users').filter(o => o.name === 'Christie Zammit')[0]; r.active = 'TRUE'; writeRow('Users', r); usersChanged(); return 1; })()" });
   await post('/dev/run', { fn: 'keepWarm' });
-  ok(!(await offNow()), 'it runs once only: switched back on by an admin, the next day\'s upkeep leaves her on');
+  ok(!(await offNow()), 'Christie\'s runs once only: switched back on by an admin, the next day\'s upkeep leaves her on');
   require('./watch').report(pageErrors); passed++;
   console.log('\nALL ' + passed + ' BADGE CHECKS PASSED (' + (process.env.JL_BACKEND === 'pg' ? 'Supabase back end' : 'Google back end') + ')');
   process.exit(0);

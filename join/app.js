@@ -1,4 +1,4 @@
-window.APP_VERSION = '79bad3a3';
+window.APP_VERSION = '779b6bde';
 
 (function () {
 'use strict';
@@ -3607,7 +3607,7 @@ function bookSigner(b) {
   return bookHy(b) && n ? n : S.me.user.name;
 }
 function bookSign(b) { return 'Kind regards,\n*' + bookSigner(b) + '*\nIn association with *' + bookCo(b) + ' Marketing Ltd*'; }
-/** Megan's messages go from the office phone only, when someone is named for it (CONFIG.HYRRE.MANAGER; nobody since 2 Dec). On anyone
+/** Megan's messages go from the office phone only, when someone is named for it (CONFIG.HYRRE.MANAGER; Renzy since 3 Dec). On anyone
  *  else's phone her bookings say who sends them instead of offering a send (Angad, 9 Nov: Rubal sent one signed Megan from her own phone,
  *  "it confuses somebody"). Nobody managing Megan: everyone sends them, signed Megan, as before. */
 function meganOf(b) { return String(b.booked_by || '') === (bookCfg().hyrreBy || 'Megan Hyrre'); }
@@ -4856,7 +4856,7 @@ function bdPhotos(we) {
 }
 function viewBadges(quiet) {
   const id = S.viewId, d = S.badges;
-  if (!S.me.badges) return paint('Badges', '<div class="err">Only Jess and Rubal make badges.</div>', quiet, true);
+  if (!S.me.badges) return paint('Badges', '<div class="err">Only Jess, Rubal and Renzy make badges.</div>', quiet, true);
   if (!d || Date.now() - d.at > STALE_MS) loadBadges().then(() => { if (S.viewId === id && !document.querySelector('.sheet-back')) render(true); })
     .catch(e => { if (S.viewId === id && !S.badges) paint('Badges', '<div class="err">' + h(e.message) + '</div>', false, true); });
   if (!d) return paint('Badges', skeleton(4), quiet, true);
