@@ -3,8 +3,8 @@ try { importScripts('https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.sw.js')
 
 // Pages (and config) come from the network first, so a new version shows up on the very next open;
 // the phone's copy is only used when there's no signal. Versioned files (?v=…) and images are safe to serve from the copy.
-const CACHE = 'recruit-56dd14d2';
-const SHELL = ['index.html', 'checkin.html', 'eval.html', 'app.css?v=56dd14d2', 'app.js?v=56dd14d2', 'logos.js?v=56dd14d2', 'qr.js?v=56dd14d2', 'bulletin.js?v=56dd14d2',
+const CACHE = 'recruit-13d85070';
+const SHELL = ['index.html', 'checkin.html', 'eval.html', 'app.css?v=13d85070', 'app.js?v=13d85070', 'logos.js?v=13d85070', 'qr.js?v=13d85070', 'bulletin.js?v=13d85070',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-180.png',
   'fonts/anton-latin-400-normal.woff2', 'fonts/oswald-latin-500-normal.woff2', 'fonts/oswald-latin-600-normal.woff2', 'fonts/oswald-latin-700-normal.woff2'];
 self.addEventListener('install', e => {
@@ -15,7 +15,7 @@ self.addEventListener('activate', e => {
     .then(() => self.clients.claim()));
 });
 // The app asks which version this is, so it only reloads when there's actually something new to show.
-self.addEventListener('message', e => { if (e.data === 'version' && e.ports && e.ports[0]) e.ports[0].postMessage('56dd14d2'); });
+self.addEventListener('message', e => { if (e.data === 'version' && e.ports && e.ports[0]) e.ports[0].postMessage('13d85070'); });
 function pageKey(u) { return u.origin + u.pathname + (u.pathname.slice(-1) === '/' ? 'index.html' : ''); }
 self.addEventListener('fetch', e => {
   const r = e.request;
