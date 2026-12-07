@@ -3127,6 +3127,22 @@ async function fillEval(p) {
     (gRaw.match(/0\.83 0\.18 0\.16 rg BT \/F2 12 Tf [\d.]+ [\d.]+ Td \(1\) Tj/g) || []).length === 2,
     'Appointments total PDF: ' + wkAtt.filter(c => !c.pay_reason).length + ' attended (the walk out included; Nadia, a non-qualifier, in her own column), ' + wkAtt.filter(c => c.pay_reason).length + ' non qualifier in red, then a WALK OUTS column (1), and under the grid "Non qualifiers: 1 not eligible."');
   try { require('child_process').execFileSync('pdftoppm', ['-png', '-r', '70', '-singlefile', gPath, `${SHOTS}/14e-grid-walkout`]); } catch (e) { /* no renderer here */ }
+  // Who wasn't rated, by name (Angad, 7 Dec 2026: Simran's BA referral checked in at 10:44, after the 10:00 had started, wasn't
+  // rated, and the footnote only said "1 checked in but not rated in the room")
+  const lateBar = await ci({ full_name: 'Late Referral', mobile: '07700900987', email: 'late.referral@example.com', booker_id: abd.id, source: 'Friend who works here (BA referral)' });
+  await freshApp(); await ap.goto(APP + 'index.html'); await ap.waitForSelector('.tabbar button[data-tab=pay]');
+  await ap.click('.tabbar button[data-tab=pay]'); await ap.waitForSelector('#payPdf');
+  const nrd = await pdfDl(ap, '#payPdf'), nrPath = `${SHOTS}/14f-grid-not-rated.pdf`; await nrd.saveAs(nrPath);
+  const nrRaw = fs.readFileSync(nrPath, 'latin1');
+  const wkNow = (await api(admin, 'listWeek', {})).items, unr = wkNow.filter(c => !(c.in_room === 'TRUE' || c.non_qual)), lb = wkNow.find(c => c.id === lateBar.id) || {};
+  const lateLine = '(' + 'Late Referral · ' + abd.name.split(' ')[0] + '\'s · BA referral \\(BAR\\)) Tj';
+  ok(unr.length >= 1 && nrRaw.includes('Not on the grid \\(they don\'t count\\): ' + unr.length + ' checked in but not rated in the room') &&
+    nrRaw.includes('(Not rated in the room yet. In the presentation? Rate them on Today \\(Green / Amber / Red / Walk out\\), then print again:) Tj') &&
+    unr.every(c => nrRaw.includes(' ' + c.full_name.replace(/[^\x20-\x7E\xA0-\xFF]/g, '').replace(/[\\()]/g, '\\$&') + ' · ')) && nrRaw.includes(' ' + String(lb.created_at || 'x').slice(11, 16) + '  ' + lateLine.slice(1)) &&
+    !nrRaw.includes('Late Referral · ' + abd.name.split(' ')[0] + '\'s) Tj'),
+    'Appointments total PDF names everyone not rated (' + unr.length + '), with the time they checked in, whose they are and "BA referral (BAR)": "' + 'Late Referral · ' + abd.name.split(' ')[0] + '\'s · BA referral (BAR)"');
+  await post('/dev/eval', { js: `(() => { const r = rowOfId('Candidates', '${lateBar.id}'); if (r) sheet('Candidates').deleteRow(r); delete MEMO.Candidates; return r; })()` });
+  await freshApp();
 
   // ── Unspent conviction (Angad, 3 Nov: a new starter started with one, and the client won't badge him) ──
   // "Yes" → red for everyone like a non-qualifier, the reason admin-only; "Academy booked" waits for an admin; nothing happens by itself:

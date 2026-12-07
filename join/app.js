@@ -1,4 +1,4 @@
-window.APP_VERSION = '13d85070';
+window.APP_VERSION = '224be7d7';
 
 (function () {
 'use strict';
@@ -4687,10 +4687,13 @@ function payPdf(we, d) {
   const hline = yy => o.push('0.55 0.55 0.58 RG 0.6 w ' + M + ' ' + yy.toFixed(2) + ' m ' + (M + TW) + ' ' + yy.toFixed(2) + ' l S');
   const vlines = (top, bot) => colL.concat([M + TW]).forEach(x => o.push('0.55 0.55 0.58 RG 0.6 w ' + x.toFixed(2) + ' ' + top.toFixed(2) + ' m ' + x.toFixed(2) + ' ' + bot.toFixed(2) + ' l S'));
   let tableTop;
-  const newPage = first => {
+  const blankPage = () => {
     o = []; pages.push(o);
     o.push('0.95 0.42 0.11 rg 0 ' + (H - 10).toFixed(2) + ' ' + (W / 2).toFixed(2) + ' 10 re f', '0.05 0.6 0.6 rg ' + (W / 2).toFixed(2) + ' ' + (H - 10).toFixed(2) + ' ' + (W / 2).toFixed(2) + ' 10 re f');
     y = H - 34;
+  };
+  const newPage = first => {
+    blankPage();
     if (first) {
       txt(M, H - 50, 'Appointments total · week ending ' + fmtLong(we) + ' ' + we.slice(0, 4), 17, true);
       txt(M, H - 66, 'Attended per BA per day, Mon-Fri (rated in the room; non qualifiers in their own column)  |  green = hit the incentive (' + p.target + ')', 9);
@@ -4739,9 +4742,23 @@ function payPdf(we, d) {
   const why = [['not eligible', c => c.non_qual], ['repeat', c => /^Repeat/.test(c.pay_reason || '')], ['removed by admin', c => /^Removed/.test(c.pay_reason || '')]]
     .map(x => [x[0], att.filter(c => c.pay_reason && x[1](c)).length]).filter(x => x[1]);
   if (why.length) { txt(M, y - 16, 'Non qualifiers: ' + why.map(x => x[1] + ' ' + x[0]).join(', ') + '.', 8, false, 'grey'); y -= 12; }
-  const notRated = items.filter(c => !counted(c)).length, weekend = items.filter(c => counted(c) && days.indexOf(c.attended_date) < 0).length;
-  const notes = [notRated ? notRated + ' checked in but not rated in the room' : '', weekend ? weekend + ' at the weekend' : ''].filter(String);
-  if (notes.length) txt(M, y - 16, 'Not on the grid (they don\'t count): ' + notes.join(', ') + '. Every check-in, with outcomes: the All tab\'s PDF.', 8, false, 'grey');
+  const notRated = items.filter(c => !counted(c)).sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+  const weekend = items.filter(c => counted(c) && days.indexOf(c.attended_date) < 0).length;
+  const notes = [notRated.length ? notRated.length + ' checked in but not rated in the room' : '', weekend ? weekend + ' at the weekend' : ''].filter(String);
+  if (notes.length) { txt(M, y - 16, 'Not on the grid (they don\'t count): ' + notes.join(', ') + '. Every check-in, with outcomes: the All tab\'s PDF.', 8, false, 'grey'); y -= 12; }
+  // Who wasn't rated, by name, so nobody has to ask (Angad, 7 Dec 2026: Simran's BA referral checked in at 10:44, after the 10:00
+  // had started, wasn't rated, and the footnote only said "1"): when they checked in, who booked them, and a BAR. Rated on Today,
+  // they're on the grid the next time it's printed. Admins only print this, and they see everyone.
+  if (notRated.length) {
+    const room = () => { if (y - 14 < 40) blankPage(); };
+    room(); txt(M, y - 16, 'Not rated in the room yet. In the presentation? Rate them on Today (Green / Amber / Red / Walk out), then print again:', 8, true); y -= 12;
+    notRated.forEach(c => {
+      room();
+      const who = c.booker_name ? firstOf(c.booker_name) + '\'s' : 'no booker yet' + (c.booker_typed ? ' (typed "' + c.booker_typed + '")' : '');
+      const s = fmt(c.attended_date) + ' ' + String(c.created_at || '').slice(11, 16) + '  ' + c.full_name + ' · ' + who + (isBar(c) ? ' · BA referral (BAR)' : '');
+      txt(M + 8, y - 16, pdfFit(s, TW - 8, 8, false), 8); y -= 11;
+    });
+  }
   const streams = pages.map((pg, i) => {
     o = pg;
     txt(M, 24, 'Personal data: keep it safe, share it only inside LINK / JUSS, and delete it when you\'re done.', 8, false, 'grey');
