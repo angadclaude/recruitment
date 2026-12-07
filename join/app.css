@@ -162,6 +162,13 @@ details.carry > summary span { font-size: 13px; color: var(--muted); }
 details.carry > summary::after { content: '▾'; margin-left: auto; color: var(--muted); transition: transform .2s; }
 details.carry[open] > summary::after { transform: rotate(180deg); }
 details.carry .list { margin-top: 8px; }
+/* Team: the switched-off people, folded away under the list (7 Dec 2026) */
+details.teamoff { margin-top: 14px; }
+details.teamoff > summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+details.teamoff > summary span { font-size: 13px; color: var(--muted); }
+details.teamoff > summary::after { content: '▾'; margin-left: auto; color: var(--muted); transition: transform .2s; }
+details.teamoff[open] > summary::after { transform: rotate(180deg); }
+details.teamoff .list { margin-top: 8px; }
 .quick.qclose { display: grid; grid-template-columns: 1fr 1fr; }
 .trow.d1q { flex-wrap: wrap; }
 .trow.d1q > .quick { flex-basis: 100%; margin-top: 2px; }

@@ -2696,6 +2696,19 @@ async function fillEval(p) {
   await ap.waitForTimeout(600);  // opened from the menu, the page slides in: measure once it has landed
   const widths = await ap.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
   ok(widths[0] <= widths[1], 'a long "also: …" line wraps: the Team page stays phone-width (' + widths[0] + 'px of ' + widths[1] + 'px; live it had doubled)');
+  // Switched-off people are off the Team list, folded under 🔒 Switched off (Angad, 7 Dec 2026: "I've just deleted a lot of people
+  // to take off access. Can you take them off the team list")
+  const allU = (await api(admin, 'listUsers')).users, offU = allU.filter(u => !u.active);
+  const tl = await ap.evaluate(() => ({
+    on: [...document.querySelectorAll('#teamon .item[data-u]')].map(e => ({ id: e.dataset.u, off: /No access/.test(e.innerText) })),
+    off: [...document.querySelectorAll('#teamoff .item[data-u]')].map(e => e.dataset.u),
+    open: (document.querySelector('#teamoff') || {}).open, sum: (document.querySelector('#teamoff summary') || {}).innerText || '',
+    hint: (document.querySelector('#teamn') || {}).innerText || '' }));
+  ok(offU.length > 0 && tl.on.length === allU.length - offU.length && tl.on.every(x => !x.off) && tl.off.length === offU.length && offU.every(u => tl.off.indexOf(u.id) >= 0) &&
+    tl.open === false && new RegExp('Switched off · ' + offU.length).test(tl.sum) && new RegExp('^' + tl.on.length + ' people with access').test(tl.hint),
+    'Team: only people with access are on the list (' + tl.on.length + '); the ' + offU.length + ' switched off are folded away, closed, under "🔒 Switched off · ' + offU.length + '"');
+  await ap.click('#teamoff summary'); await ap.click('#teamoff .item[data-u="' + offU[0].id + '"]'); await ap.waitForSelector('#ua');
+  ok(!(await ap.isChecked('#ua')), 'tap 🔒 Switched off → one of them → their page with "Has access" unticked, to switch them back on if it was a mistake');
   await ap.goto(APP + 'index.html?c=' + al1.id); await ap.waitForSelector('.profile h1');
   ok(/booked by Fiza Iqbal.*\(they said "Daniel Thompson"\)/.test(await ap.innerText('#page')), 'candidate page: "booked by Fiza Iqbal (they said "Daniel Thompson")" so admins can see why');
   let simA = null; try { await api(admin, 'saveUser', { user: { name: 'Daniel Thompson', email: '', company: 'LINK', roles: ['booker'], active: true } }); } catch (e) { simA = e.message; }

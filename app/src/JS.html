@@ -2270,15 +2270,22 @@ function viewTeam() {
     call('listUsers').then(r => { S.users = r.users; saveCache(); if (S.viewId === id) viewTeam(); }).catch(e => toast(e.message));
     return;
   }
-  const us = S.users;
+  // Only people with access are on the list. Someone deleted who has candidates is only switched off (their past weeks and pay
+  // keep their name), so they're folded away under 🔒 Switched off, closed, to switch back on if it was a mistake (Angad, 7 Dec
+  // 2026: "I've just deleted a lot of people to take off access. Can you take them off the team list").
+  const us = S.users, on = us.filter(u => u.active), off = us.filter(u => !u.active);
   const row = u => '<button class="item" data-u="' + h(u.id) + '"><span class="av co-' + h(u.company) + '">' + h(initials(u.name)) + '</span><div class="main"><div class="name">' + h(u.name) + ' <span class="co ' + h(u.company) + '">' + h(u.company) + '</span>' +
     (u.active ? '' : ' <span class="pill red">No access</span>') + '</div><div class="sub">' + (u.email ? h(u.email) : '<span class="pill amber">Not in the app yet · name only</span>') + '</div>' +
     ((u.aliases || []).length ? '<div class="sub wrap">also: ' + h(u.aliases.join(' · ')) + '</div>' : '') + '<div class="pills">' + u.roles.map(r => '<span class="pill">' + h(r) + '</span>').join('') + '</div></div><span class="chev">›</span></button>';
   const page = paint('Team', '<div class="tiles"><button class="tile hot" id="add"><i>＋</i><b>Add person</b><span>BA (booker, presenter) or admin</span></button>' +
     '<button class="tile" id="slideqr"><i>📲</i><b>Slide QR codes</b><span>Check-in + evaluation</span></button>' +
     '<button class="tile" id="alertsck"><i>🔔</i><b>Alerts check</b><span>Who gets their alerts?</span></button></div>' +
-    '<p class="hint">' + us.filter(u => u.active).length + ' people with access. Bookers appear in the check-in type-ahead.</p>' +
-    '<div class="list">' + us.map(row).join('') + '</div>');
+    '<p class="hint" id="teamn">' + on.length + ' people with access. Bookers appear in the check-in type-ahead.</p>' +
+    '<div class="list" id="teamon">' + on.map(row).join('') + '</div>' +
+    (off.length ? '<details class="card teamoff" id="teamoff"' + (S.teamOff ? ' open' : '') + '><summary><b>🔒 Switched off · ' + off.length + '</b><span>No access. Kept so their past weeks and pay keep their name.</span></summary>' +
+      '<div class="list">' + off.map(row).join('') + '</div><p class="hint">Switched off by mistake? Tap them → tick <b>Has access</b> → Save.</p></details>' : ''));
+  const fold = page.querySelector('#teamoff');
+  if (fold) fold.ontoggle = () => { S.teamOff = fold.open; };
   document.getElementById('add').onclick = () => nav('user', {}, true);
   document.getElementById('slideqr').onclick = () => nav('slideqr', {}, true);
   document.getElementById('alertsck').onclick = () => nav('alerts', {}, true);
@@ -2360,7 +2367,7 @@ function editUser(u) {
       if (!armed) { armed = true; del.textContent = 'Tap again to confirm delete'; setTimeout(() => { armed = false; if (del.isConnected) del.textContent = 'Delete person'; }, 4000); return; }
       call('deleteUser', { id: u.id }).then(r => {
         if (r.deleted) S.users = S.users.filter(o => o.id !== u.id); else u.active = false;
-        saveCache(); toast(r.deleted ? 'Deleted' : 'Access switched off (they have candidates)'); back();
+        saveCache(); toast(r.deleted ? 'Deleted' : 'Access off ✓ Off the team list (kept under 🔒 Switched off: they have candidates, so their past weeks keep their name)'); back();
       }).catch(x2 => toast(x2.message));
     };
   }
