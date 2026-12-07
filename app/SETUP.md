@@ -393,6 +393,7 @@ Every screen, PDF and alert counts the same way, so they always agree:
 - **Attended** (also "appointments", "first appointments attended"): rated in the room by the presenter (a walk out too), Monday to Friday, **minus the non-qualifiers**. This is the incentive's *net*.
 - **Non-qualifiers:** came in but don't count: under 18 / no right to work, seen in the last 6 months, or removed by an admin.
 - **Checked in = attended + non-qualifiers + not rated yet.**
+- **Not rated yet = not counted anywhere**, a BA referral (BAR) included, until the presenter (or an admin) rates them on Today. The **Appointments total** PDF names each one under the grid (when they checked in, whose they are, "BA referral (BAR)"), so a late arrival who was missed is spotted at once: rate them on Today, then print it again.
 
 Where you'll see them, all equal:
 - **Each day:**
