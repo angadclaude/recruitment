@@ -421,12 +421,16 @@ Some bookers recruit under other names: a team member ("Daniel Thompson"), their
 - **At check-in:** the other names appear as suggestions, so typing "Skye" offers "Sophie - Skye Promotions". If a candidate just types a name, the app credits the booker it clearly means:
   - an exact name ("Daniel Thompson", "MSA", "Amin");
   - a name inside what they typed ("Sophie from Skye Promotions");
+  - a surname with a shortened first name ("Sam Adedayo" → Samuel Adedayo, "Mo Aden" → Mohamed Aden);
   - a first name only one booker uses ("Daniel"; "Amin Musa" → Amin);
   - a small typo ("Linas Rakaukas").
 - **If two bookers fit** (e.g. "Ali": Ali Milad or Ali Abbas), nobody is guessed. Jess and Rubal get the **❓ No booker** alert and pick.
 - **Someone who leaves:** their check-ins can go to whoever takes over, until a date (`HANDOVER` at the top of `Code.gs`). Until then, their name still shows at check-in, and a typed name or a pick from an old list on the office tablet credits the person who took over, exactly as if an admin had moved it. After the date, it comes in with no booker for an admin to set. Nobody switched off is ever credited. **Their earlier appointments stay theirs**: who booked an appointment never changes after the fact, so past weeks always read as they happened. Alerts about their candidates (call-backs, Day 1, nudges) go to whoever took over. **Now: Fiza → Angad (LINK / FR) until Sunday 1 November 2026.**
 - **Credit follows automatically:** bulletin, recruitment incentive, the booker's alerts, Chase. The candidate page shows *(they said "Daniel Thompson")* so you can see why, and the Log has an `auto_booker` line for each one.
 - **One name, one booker:** a name already used by someone else is refused. Adding a new person whose name is someone's other name asks *"Same person?"*.
+- **A name and its company are both matched:** "Sophie - Skye Promotions" credits "Sophie", "Skye Promotions" and the two together. Put a space each side of the dash ("William - Zohra Marketing"); since 14 Dec the app also splits "William- Zohra Marketing".
+- **Watch the first names:** a short other name wins over someone's first name. Since 14 Dec, Monish's *"Sam - Zohra Marketing"* means a plain "Sam" is Monish's (Angad: keep it), even though Mamadou ("Sam Gone") and Samuel Adedayo are Sams too. "Sam Gone" and "Sam Adedayo" still go to them.
+- **A team member who recruits for someone else (14 Dec 2026):** Mumtaz Farah's recruits count for **Monish** (she's on his team, *"Mumtaz - Henrovia Marketing"*). Her own record is switched off (her past weeks keep her name), *"Mumtaz Farah"* is one of Monish's other names, and that week's check-in (Shukri Husein) moved to him. To do the same for someone else: give the team leader their name as an other name, and switch the member's own record off (Team → them → untick **Has access** → Save), or their name at check-in still credits them.
 - Stored in the **Users** tab, column `aliases`, separated by `|`.
 
 ## Not on WhatsApp?
