@@ -45,8 +45,11 @@ const CONFIG = {
   // Christie Zammit left on 2 Dec 2026 (Angad: "she has left the business as of today… take her off every communication and every
   // access"): anyone in that week who names her, and the alerts about her candidates, go to Renzy, who took her place on 3 Dec
   // (Rubal on 2 Dec, my call; Renzy since she has "same access as Christie had").
+  // Mumtaz Farah's recruits count for Monish from 14 Dec 2026 (Angad: she's on his team, "Mumtaz - Henrovia Marketing"; mumtazToMonish
+  // switches her record off and makes "Mumtaz Farah" one of his other names). `since`: never before that day (the test runs' days).
   HANDOVER: [{ from: 'Fiza Iqbal', also: ['Fiza', 'Fizza'], to: 'angad@linkmarketing.org.uk', until: '2026-11-01' },
-    { from: 'Christie Zammit', also: ['Christie', 'Christy', 'Christy Zammit'], to: 'Renzy Mendes', until: '2026-12-06' }],
+    { from: 'Christie Zammit', also: ['Christie', 'Christy', 'Christy Zammit'], to: 'Renzy Mendes', until: '2026-12-06' },
+    { from: 'Mumtaz Farah', to: 'Monish Somalai', since: '2026-12-14', until: '2026-12-31' }],
   BOOK_CO: 'JUSS',                // every applicant applies to JUSS Marketing, whoever books them
   BOOK_TIME: '10:00',             // presentations: Mon–Fri at 10:00
   BOOK_REMIND_TIME: '18:00',      // the evening before (Sunday for Monday's): whoever booked them gets "N to remind for tomorrow"
@@ -1748,6 +1751,44 @@ function renzyJoins() {
   });
   if (setup) sendSetupEmail(setup);
 }
+/** Once (Angad, 14 Dec 2026, asked and answered "Yes, hers count for Monish"): Mumtaz Farah recruits in Monish Somalai's team (his
+ *  other name "Mumtaz - Henrovia Marketing"), but she was her own booker, so Shukri Husein, who picked "Mumtaz Farah" at 09:54 that day,
+ *  was hers and Monish had 1 instead of 2 on the daily bulletin. Her record is switched off (her past weeks keep her name), "Mumtaz
+ *  Farah" becomes one of Monish's other names (a check-in that types or picks her is his), and her check-ins from that week (w/e
+ *  20 Dec) move to him, as an admin's Booker → Save does. Earlier weeks stay hers. Alerts about her candidates go to Monish
+ *  (CONFIG.HANDOVER). Never before 14 Dec, so the test runs, which build their own people on earlier days, aren't touched. */
+function mumtazToMonish() {
+  if (todayStr() < '2026-12-14') return;
+  const p = PropertiesService.getScriptProperties();
+  if (p.getProperty('MUMTAZ_TO_MONISH')) return;
+  withLock(() => {
+    if (p.getProperty('MUMTAZ_TO_MONISH')) return;
+    delete MEMO.Users;
+    const all = readTable('Users'), mz = all.filter(o => normName(o.name) === normName('Mumtaz Farah'))[0];
+    const mo = all.filter(o => normName(o.name) === normName('Monish Somalai') && truthy(o.active))[0];
+    if (!mz || !mo) { p.setProperty('MUMTAZ_TO_MONISH', nowStr() + ' · ' + (!mz ? 'no Mumtaz record' : 'no Monish')); return; }
+    if (truthy(mz.active)) {
+      mz.active = ''; writeRow('Users', mz);
+      log({ name: 'App' }, 'user_deactivate', '', mz.name + ' (her recruits count for Monish from 14 Dec 2026: access off)');
+    }
+    const names = aliasesOf(mo);
+    if (!names.some(a => normName(a) === normName(mz.name)) && names.length < 30) {
+      mo.aliases = names.concat([mz.name]).join(' | '); writeRow('Users', mo);
+      log({ name: 'App' }, 'user_save', '', mo.name + ' · other names: + ' + mz.name);
+    }
+    usersChanged();
+    const now = coachOf(mo);
+    const moved = readTable('Candidates').filter(c => c.booker_id === mz.id && c.week_ending === '2026-12-20');
+    moved.forEach(c => {
+      c.booker_id = mo.id; c.booker_name = mo.name; followCompany(c, mo.company); writeRow('Candidates', c);
+      readTable('Availability').filter(r => r.candidate_id === c.id && (!r.coach_id || r.coach_id === mz.id)).forEach(r => {
+        r.coach_id = now ? now.id : ''; r.coach_name = now ? now.name : mo.name; writeRow('Availability', r);
+      });
+      log({ name: 'App' }, 'reassign', c.id, mz.name + ' → ' + mo.name + ' (Angad, 14 Dec: Mumtaz\'s recruits count for Monish)');
+    });
+    p.setProperty('MUMTAZ_TO_MONISH', nowStr() + ' · switched off, other name added, ' + moved.length + ' moved');
+  });
+}
 /** Once (Angad, 5 Nov): on 4 Nov Fiza's switched-off record (the shared recruitment mailbox) was renamed to Christie Zammit, the new
  *  recruiter, instead of adding her: the rename put Christie's name on every appointment Fiza ever booked, the record stayed switched
  *  off, so Christie couldn't log in, and "Add a person" refused her email as already used. Fiza's record gets her name back (and so do
@@ -1796,16 +1837,18 @@ function bookerKeys(u) {
   const keys = [];
   [u.name].concat(aliasesOf(u)).forEach(a => {
     const k = normName(a); if (k && keys.indexOf(k) < 0) keys.push(k);
-    String(a).split(/\s+-\s+|\s*[\/(),&]\s*/).forEach(p => { const q = normName(p); if (q && keys.indexOf(q) < 0) keys.push(q); });
+    // A dash with a space on either side splits ("William- Zohra Marketing" was one name only, 14 Dec 2026); "Fung-Saragih" doesn't
+    String(a).split(/\s*-\s+|\s+-\s*|\s*[\/(),&]\s*/).forEach(p => { const q = normName(p); if (q && keys.indexOf(q) < 0) keys.push(q); });
   });
   return keys;
 }
 /** The booker a typed name clearly means, or null. Tried in order: exact ("Daniel Thompson", "MSA", "Amin"), inside what they
- *  typed ("Sophie from Skye Promotions"), first name ("Daniel"; "Amin Musa" → Amin), typo ("Linas Rakaukas"). Two bookers fit = nobody:
+ *  typed ("Sophie from Skye Promotions"), surname with a short first name ("Sam Adedayo"), first name ("Daniel"; "Amin Musa" → Amin),
+ *  typo ("Linas Rakaukas"). Two bookers fit = nobody:
  *  Jess / Rubal get the "No booker" alert and pick. */
 /** CONFIG.HANDOVER on this day, once the leaver is switched off or deleted: [{ was (their record, if kept), names, to }]. */
 function handovers(day) {
-  return (CONFIG.HANDOVER || []).filter(x => day && day <= x.until).map(x => {
+  return (CONFIG.HANDOVER || []).filter(x => day && day <= x.until && !(x.since && day < x.since)).map(x => {
     const was = usersAll().filter(u => normName(u.name) === normName(x.from))[0];
     const to = usersAll().filter(u => truthy(u.active) && namedAs(u, x.to))[0];
     return { was: was, to: to, names: [x.from].concat(x.also || [], was ? aliasesOf(was) : []) };
@@ -1937,9 +1980,13 @@ function matchBooker(typed, day) {
   const tt = t.split(' '), w = k => k.split(' ');
   const people = usersAll().filter(u => truthy(u.active) && has(u, 'booker')).map(u => ({ u: u, keys: bookerKeys(u) }))
     .concat(handovers(day).map(x => ({ u: x.to, keys: bookerKeys({ name: x.names[0], aliases: x.names.slice(1).join(' | ') }) })));
+  // Their surname, with their first name shortened ("Sam Adedayo" = Samuel Adedayo, "Mo Aden" = Mohamed Aden), before a first name
+  // alone: on 14 Dec 2026 "Sam - Zohra Marketing" (one of Monish's other names) took "Sam Adedayo" through the first-name rule.
+  const nick = (a, b) => a !== b && Math.min(a.length, b.length) >= 2 && (a.indexOf(b) === 0 || b.indexOf(a) === 0);
   const rules = [
     k => k === t,
     k => w(k).length >= 2 && w(k).every(x => tt.indexOf(x) >= 0),
+    k => w(k).length >= 2 && w(k).length === tt.length && w(k)[w(k).length - 1] === tt[tt.length - 1] && nick(w(k)[0], tt[0]),
     k => w(k)[0] === tt[0] && (tt.length === 1 || w(k).length === 1),
     k => Math.min(k.length, t.length) >= 6 && editDistance(k, t) <= 2,
   ];
@@ -2700,6 +2747,7 @@ function keepWarm() {
   try { fizaRecordRestored(); } catch (e) { console.error(e); }  // once
   try { christieLeft(); } catch (e) { console.error(e); }  // once, from 2 Dec 2026
   try { renzyJoins(); } catch (e) { console.error(e); }  // once, from 3 Dec 2026
+  try { mumtazToMonish(); } catch (e) { console.error(e); }  // once, from 14 Dec 2026
   try { maybeAvailReminder(); } catch (e) { console.error(e); }
   try { maybeDay1Results(); } catch (e) { console.error(e); }
   try { maybeDailyDigest(); } catch (e) { console.error(e); }  // each on its own: one failing never stops the rest

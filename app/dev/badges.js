@@ -432,6 +432,43 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   await post('/dev/eval', { js: "(() => { const r = readTable('Users').filter(o => o.name === 'Christie Zammit')[0]; r.active = 'TRUE'; writeRow('Users', r); usersChanged(); return 1; })()" });
   await post('/dev/run', { fn: 'keepWarm' });
   ok(!(await offNow()), 'Christie\'s runs once only: switched back on by an admin, the next day\'s upkeep leaves her on');
+
+  console.log('Mumtaz\'s recruits count for Monish (Angad, 14 Dec 2026), and names typed a little differently');
+  // He added his team's names to Monish ("Sam - Zohra Marketing", "Mumtaz - Henrovia Marketing"…), but Mumtaz Farah was her own booker,
+  // so a check-in that picked her at 09:54 was hers. From 14 Dec, once: her record off, her name one of Monish's, that week's to him
+  await api(angad, 'saveUser', { user: { name: 'Monish Somalai', email: 'monish@example.com', company: 'LINK', roles: ['booker', 'presenter'], active: true,
+    aliases: ['Sam - Zohra Marketing', 'William- Zohra Marketing', 'Mumtaz - Henrovia Marketing'] } });
+  await api(angad, 'saveUser', { user: { name: 'Mumtaz Farah', email: 'mumtaz@example.com', company: 'LINK', roles: ['booker'], active: true } });
+  await api(angad, 'saveUser', { user: { name: 'Samuel Adedayo', email: 'samuel@example.com', company: 'JUSS', roles: ['booker'], active: true } });
+  const mo = await userOf('Monish Somalai'), mz = await userOf('Mumtaz Farah');
+  const ci = form => api('', 'checkin', { form: Object.assign({ over18: 'Yes', privacy_ok: true, source: 'Indeed', rtw: 'British or Irish citizen' }, form) });
+  const whose = async id => JSON.parse((await post('/dev/eval', { js: `JSON.stringify((readTable('Candidates').filter(x => x.id === '${id}')[0] || {}).booker_name || '')` })).out);
+  await setTime('2026-12-11T09:40:00+00:00');
+  const lastWk = await ci({ full_name: 'Lena Lastweek', mobile: '07700900961', email: 'lena@example.com', booker_id: mz.id, booker_typed: 'Mumtaz Farah' });
+  await setTime('2026-12-14T09:54:00+00:00');
+  const shona = await ci({ full_name: 'Shona Monday', mobile: '07700900962', email: 'shona@example.com', booker_id: mz.id, booker_typed: 'Mumtaz Farah' });
+  const samCi = await ci({ full_name: 'Emma Sam', mobile: '07700900963', email: 'emmas@example.com', booker_typed: 'Sam' });
+  const samA = await ci({ full_name: 'Stephen Sam', mobile: '07700900964', email: 'steph@example.com', booker_typed: 'Sam Adedayo' });
+  const wz = await ci({ full_name: 'Will Zed', mobile: '07700900965', email: 'willz@example.com', booker_typed: 'William Zohra' });
+  ok(await whose(shona.id) === 'Mumtaz Farah' && await whose(samCi.id) === 'Monish Somalai' && await whose(samA.id) === 'Samuel Adedayo' && await whose(wz.id) === 'Monish Somalai',
+    'before the one-off: picking Mumtaz Farah is hers (as Shukri was at 09:54); "Sam" is Monish\'s (Angad: keep it), "Sam Adedayo" Samuel\'s (it was Monish\'s through the first name), "William Zohra" Monish\'s ("William- Zohra Marketing" had no space before the dash)');
+  await setTime('2026-12-14T10:00:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
+  const ang = await loginApi('angad@linkmarketing.org.uk');  // the test's 10 Nov login is past its 30 days by now
+  const userAt = async n => (await api(ang, 'listUsers')).users.find(x => x.name === n);
+  const mzNow = await userAt('Mumtaz Farah'), moNow = await userAt('Monish Somalai');
+  const reLogs = JSON.parse((await post('/dev/eval', { js: "JSON.stringify(readTable('Log').filter(l => l.action === 'reassign' && /Mumtaz/.test(l.detail)).map(l => l.candidate_id))" })).out);
+  ok(!(mzNow.active === true || mzNow.active === 'TRUE') && moNow.aliases.indexOf('Mumtaz Farah') >= 0 && await whose(shona.id) === 'Monish Somalai' && await whose(lastWk.id) === 'Mumtaz Farah' &&
+    reLogs.length === 1 && reLogs[0] === shona.id,
+    '14 Dec: Mumtaz\'s record is switched off, "Mumtaz Farah" is one of Monish\'s other names, that week\'s check-in moves to Monish (logged as a correction); last week\'s stays hers');
+  const typedMz = await ci({ full_name: 'Tia Typed', mobile: '07700900966', email: 'tia@example.com', booker_typed: 'Mumtaz Farah' });
+  const oldList = await ci({ full_name: 'Olly Oldlist', mobile: '07700900967', email: 'olly@example.com', booker_id: mz.id });
+  const listed = (await post('/api', { action: 'publicConfig' })).data.bookers;
+  ok(await whose(typedMz.id) === 'Monish Somalai' && await whose(oldList.id) === 'Monish Somalai' && !listed.some(b => b.name === 'Mumtaz Farah') &&
+    listed.some(b => b.name === 'Monish Somalai' && b.aliases.indexOf('Mumtaz Farah') >= 0),
+    'after it: typing "Mumtaz Farah", or picking her from a check-in page left open since the morning, credits Monish; the check-in list has her name under Monish only');
+  await post('/dev/eval', { js: "(() => { const r = readTable('Users').filter(o => o.name === 'Mumtaz Farah')[0]; r.active = 'TRUE'; writeRow('Users', r); usersChanged(); return 1; })()" });
+  await post('/dev/run', { fn: 'keepWarm' });
+  ok((await userAt('Mumtaz Farah')).active, 'Mumtaz\'s runs once only: switched back on by an admin, the next upkeep leaves her on');
   require('./watch').report(pageErrors); passed++;
   console.log('\nALL ' + passed + ' BADGE CHECKS PASSED (' + (process.env.JL_BACKEND === 'pg' ? 'Supabase back end' : 'Google back end') + ')');
   process.exit(0);
