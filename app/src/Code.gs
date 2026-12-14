@@ -893,7 +893,8 @@ function publicConfig(req) {
   // Anyone who left (CONFIG.HANDOVER) can still be picked by name, as an other name of who took over (typed spellings: matchBooker)
   const hand = handovers(todayStr());
   const bookers = usersAll().filter(u => truthy(u.active) && has(u, 'booker'))
-    .map(u => ({ id: u.id, name: u.name, company: u.company, aliases: aliasesOf(u).concat(hand.filter(x => x.to.id === u.id).map(x => x.names[0])) }))
+    .map(u => ({ id: u.id, name: u.name, company: u.company, aliases: aliasesOf(u).concat(hand.filter(x => x.to.id === u.id).map(x => x.names[0]))
+      .filter((a, i, l) => l.findIndex(b => normName(b) === normName(a)) === i) }))  // once each ("Mumtaz Farah" is Monish's other name and his handover, 14 Dec)
     .sort((a, b) => a.name.localeCompare(b.name));
   // For "Who ran today's presentation?" on the evaluation: everyone with the Presenter role
   const presenters = usersAll().filter(u => truthy(u.active) && rolesOf(u).indexOf('presenter') >= 0)  // not admins: tick Presenter on anyone who presents

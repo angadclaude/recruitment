@@ -464,8 +464,8 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   const oldList = await ci({ full_name: 'Olly Oldlist', mobile: '07700900967', email: 'olly@example.com', booker_id: mz.id });
   const listed = (await post('/api', { action: 'publicConfig' })).data.bookers;
   ok(await whose(typedMz.id) === 'Monish Somalai' && await whose(oldList.id) === 'Monish Somalai' && !listed.some(b => b.name === 'Mumtaz Farah') &&
-    listed.some(b => b.name === 'Monish Somalai' && b.aliases.indexOf('Mumtaz Farah') >= 0),
-    'after it: typing "Mumtaz Farah", or picking her from a check-in page left open since the morning, credits Monish; the check-in list has her name under Monish only');
+    listed.some(b => b.name === 'Monish Somalai' && b.aliases.filter(a => a === 'Mumtaz Farah').length === 1),
+    'after it: typing "Mumtaz Farah", or picking her from a check-in page left open since the morning, credits Monish; the check-in list has her name under Monish only, once (it showed twice live: his other name and his handover)');
   await post('/dev/eval', { js: "(() => { const r = readTable('Users').filter(o => o.name === 'Mumtaz Farah')[0]; r.active = 'TRUE'; writeRow('Users', r); usersChanged(); return 1; })()" });
   await post('/dev/run', { fn: 'keepWarm' });
   ok((await userAt('Mumtaz Farah')).active, 'Mumtaz\'s runs once only: switched back on by an admin, the next upkeep leaves her on');
