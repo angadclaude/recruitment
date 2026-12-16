@@ -156,6 +156,26 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   ok(!(await p.$('#bullMid')) && h[0] === monAll.length && h[0] === mon.attended + mon.nonQual + mon.office.attended + mon.office.nonQual + notRated && h[1] === mon.nonQual + mon.office.nonQual,
     'Today on Monday (no midweek button): Checked in ' + h[0] + ' = the poster\'s ' + mon.attended + ' + ' + mon.nonQual + ' + the office\'s ' + mon.office.attended + ' + ' + mon.office.nonQual + ' + ' + notRated + ' not rated; Non-qual ' + h[1] + ' = both');
 
+  console.log('Jess\'s appointments are on the bulletin from Mon 14 Dec (Angad, 16 Dec 2026: the Indeed sessions\' appointments are hers)');
+  // Jess is an admin, so her bookings were the office's and off every poster. From the week of Mon 14 Dec they count like a booker's;
+  // the week before still reads as it happened, and another admin's are still the office's
+  const angU = users.find(u => u.id === me.id);
+  await setTime('2026-12-16T12:00:00+00:00'); await ctx.clock.setSystemTime(new Date(Date.now() + CLOCK_OFF));
+  const decRows = [].concat(appt('2026-12-15', 'Jess Grace', 2), appt('2026-12-15', 'Hasini Perera', 2), appt('2026-12-15', angU.name, 1), appt('2026-12-11', 'Jess Grace', 2));
+  await ev(`(() => { const rows = ${JSON.stringify(decRows)};
+    rows.forEach(r => appendRow('Candidates', Object.assign({ created_at: nowStr(), week_ending: weekEnding(r.attended_date), over18: 'Yes', rtw: 'British or Irish citizen', in_room: 'TRUE', rag: 'G', stars: '4', company: 'LINK' }, r)));
+    delete MEMO.Candidates; return rows.length; })()`);
+  await p.goto(APP + 'index.html'); await p.waitForSelector('.tabbar button[data-tab=today]');
+  await p.click('.tabbar button[data-tab=today]'); await p.waitForSelector('#bullDaily');
+  await p.click('#bullDaily'); await infoIs('"kind":"daily"');
+  await p.click('.daybar .dchip[data-d="2026-12-15"]'); await infoIs('"day":"2026-12-15"');
+  const dec = await info(), decNote = await notes();
+  await p.click('#bwprev'); await infoIs('"day":"2026-12-08"');
+  await p.click('.daybar .dchip[data-d="2026-12-11"]'); await infoIs('"day":"2026-12-11"');
+  const fri = await info();
+  ok(dec.attended === 4 && names(dec) === 'Hasini 2, Jess 2' && dec.office.attended === 1 && /the office's 1 attended/.test(decNote) && fri.attended === 0 && fri.office.attended === 2 && !fri.rows.length,
+    'Tue 15 Dec: Jess\'s 2 are on the poster (' + dec.attended + ' attended, Top performers "' + names(dec) + '"), the other admin\'s 1 is still the office\'s ("' + decNote.trim() + '"), and her appointments the week before still read as the office\'s');
+
   await browser.close();
   require('./watch').report(pageErrors); passed++;
   console.log('\nALL ' + passed + ' BULLETIN CHECKS PASSED (' + (process.env.JL_BACKEND === 'pg' ? 'Supabase back end' : 'Google back end') + ')');
