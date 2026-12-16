@@ -86,6 +86,13 @@ const CONFIG = {
   D1_RESULTS_TIME: '09:00',       // the morning after a Day 1: the results to admins (Angad's Tuesday list, 27 Oct)
   D1_RESULTS_FROM: '2026-11-02',  // the first Day 1 with FR / HF set in the app (26 Oct's were only on paper): no alert with a wrong split
   OFFICE_BOOKERS: ['Fiza Iqbal', 'Christie Zammit', 'Renzy Mendes'],  // with the admins, "Office" in the results' starts by booker (bookings made from the office). Fiza and Christie have left: kept so their past weeks read as they happened
+  // Bookings credited to someone else (Angad, 16 Dec 2026: the Indeed sessions, "Indeed : Link marketing" and "Juss Indeed Sales
+  // Assistant", book Indeed applicants in Book Appts from his login; "the appointments that come in from there should be credited to
+  // Jess and her J&L recruitment app login. For the bulletin, for everywhere"). A new booking made by `by` with that source is `to`'s.
+  BOOK_CREDIT: [{ by: 'Angad Oshan', source: 'Indeed', to: 'Jess Grace', since: '2026-12-16' }],  // since: never before that day (the test runs' days)
+  // Admins whose appointments are on the bulletins all the same (the office's aren't: Angad, 19–20 Nov). Jess since 16 Dec, for the
+  // Indeed appointments credited to her. Only the bulletins: Day 1, the poster and the bell sheets still read her as Office.
+  BULLETIN_NOT_OFFICE: [{ name: 'Jess Grace', since: '2026-12-14' }],  // since: from that week's appointments on (earlier weeks read as they happened)
   // Badges (Angad, 10 Nov: printed from the app, not Canva): NDCS's expiry unless one is typed for them. HelloFresh's is on its artwork.
   BADGE_EXPIRY: { FR: '2027-03-31' },
   // Who makes them (Angad, 10 Nov: "Jess and Rubal and Christy should be able to do it from their accounts, these three people only"), by name.
@@ -1197,6 +1204,8 @@ function me(req, u) {
     rtw: RTW.map(r => ({ label: r[0], level: r[1] })),
     address: CONFIG.OFFICE_ADDRESS,
     payTarget: CONFIG.PAY_TARGET,
+    bulletinNotOffice: (CONFIG.BULLETIN_NOT_OFFICE || []).map(e => ({ u: usersAll().filter(x => namedAs(x, e.name))[0], since: e.since || '' }))
+      .filter(e => e.u).map(e => ({ id: e.u.id, since: e.since })),  // their appointments are on the bulletins (Jess, 16 Dec)
     deadlineTime: CONFIG.OUTCOME_DEADLINE_TIME, deadlineLabel: deadlineLabel(),
     links: { checkin: publicLink('checkin'), eval: publicLink('eval'), staff: staffUrl('') },
     signoff: CONFIG.ACADEMY_SIGNOFF,
@@ -1790,6 +1799,37 @@ function mumtazToMonish() {
     p.setProperty('MUMTAZ_TO_MONISH', nowStr() + ' · switched off, other name added, ' + moved.length + ' moved');
   });
 }
+/** Once (Angad, 16 Dec 2026: "the appointments that come in from there should be credited to Jess… for the bulletin, for everywhere"):
+ *  the Indeed sessions had booked from his login, so their bookings and the check-ins that came from them were his (an admin: Office, off
+ *  the bulletin). From this week (presentations from Mon 14 Dec) they're Jess's, as an admin's Booker → Save does; earlier weeks stay as
+ *  they happened. New ones are hers as they're made (CONFIG.BOOK_CREDIT). Never before 16 Dec, so the test runs' days aren't touched. */
+function indeedToJess() {
+  if (todayStr() < '2026-12-16') return;
+  const p = PropertiesService.getScriptProperties();
+  if (p.getProperty('INDEED_TO_JESS')) return;
+  withLock(() => {
+    if (p.getProperty('INDEED_TO_JESS')) return;
+    const r = (CONFIG.BOOK_CREDIT || [])[0] || {};
+    const by = usersAll().filter(x => namedAs(x, r.by))[0], to = usersAll().filter(x => truthy(x.active) && namedAs(x, r.to))[0];
+    if (!by || !to) { p.setProperty('INDEED_TO_JESS', nowStr() + ' · ' + (!by ? 'no booker record' : 'no one to credit')); return; }
+    const FROM = '2026-12-14', ids = {};
+    readTable('Bookings').filter(b => b.booked_by_id === by.id && normName(b.source) === normName(r.source) && b.slot_date >= FROM && !b.hyrre_id).forEach(b => {
+      b.booked_by_id = to.id; b.booked_by = to.name; b.updated_at = nowStr(); writeRow('Bookings', b); ids[b.id] = 1;
+    });
+    const now = coachOf(to), was = coachOf(by);
+    const cands = readTable('Candidates').filter(c => c.booking_id && ids[c.booking_id] && c.booker_id === by.id && c.attended_date >= FROM);
+    cands.forEach(c => {
+      c.booker_id = to.id; c.booker_name = to.name; followCompany(c, to.company); writeRow('Candidates', c);
+      readTable('Availability').filter(a => a.candidate_id === c.id && (!a.coach_id || a.coach_id === by.id || (was && a.coach_id === was.id))).forEach(a => {
+        a.coach_id = now ? now.id : ''; a.coach_name = now ? now.name : to.name; writeRow('Availability', a);
+      });
+      log({ name: 'App' }, 'reassign', c.id, by.name + ' → ' + to.name + ' (Angad, 16 Dec: the Indeed sessions\' appointments are ' + to.name.split(' ')[0] + '\'s)');
+    });
+    const nb = Object.keys(ids).length;
+    if (nb) log({ name: 'App' }, 'booking_credit', '', nb + ' Indeed booking' + (nb > 1 ? 's' : '') + ' from ' + FROM + ' → ' + to.name + ' (were ' + by.name + '\'s login)');
+    p.setProperty('INDEED_TO_JESS', nowStr() + ' · ' + nb + ' bookings, ' + cands.length + ' check-ins');
+  });
+}
 /** Once (Angad, 5 Nov): on 4 Nov Fiza's switched-off record (the shared recruitment mailbox) was renamed to Christie Zammit, the new
  *  recruiter, instead of adding her: the rename put Christie's name on every appointment Fiza ever booked, the record stayed switched
  *  off, so Christie couldn't log in, and "Add a person" refused her email as already used. Fiza's record gets her name back (and so do
@@ -1868,6 +1908,8 @@ function namedInSettings(name) {
   if (is([CONFIG.HYRRE.MANAGER])) out.push('Megan\'s bookings');
   if (is(CONFIG.OFFICE_BOOKERS)) out.push('Office bookings');
   if (is((CONFIG.HANDOVER || []).map(h => h.to))) out.push('a leaver\'s alerts');
+  if (is((CONFIG.BOOK_CREDIT || []).map(x => x.to).concat((CONFIG.BOOK_CREDIT || []).map(x => x.by)))) out.push('the Indeed bookings\' credit');
+  if (is((CONFIG.BULLETIN_NOT_OFFICE || []).map(x => x.name))) out.push('the bulletins');
   return out;
 }
 /** Someone whose alerts reach a person: switched on with an email, or switched off with someone taking theirs. */
@@ -2749,6 +2791,7 @@ function keepWarm() {
   try { christieLeft(); } catch (e) { console.error(e); }  // once, from 2 Dec 2026
   try { renzyJoins(); } catch (e) { console.error(e); }  // once, from 3 Dec 2026
   try { mumtazToMonish(); } catch (e) { console.error(e); }  // once, from 14 Dec 2026
+  try { indeedToJess(); } catch (e) { console.error(e); }  // once, from 16 Dec 2026
   try { maybeAvailReminder(); } catch (e) { console.error(e); }
   try { maybeDay1Results(); } catch (e) { console.error(e); }
   try { maybeDailyDigest(); } catch (e) { console.error(e); }  // each on its own: one failing never stops the rest
@@ -3286,15 +3329,22 @@ function saveBooking(req, u) {
     // Booked from the website's list (Book Appts → 🌐 Website applicants, 20 Nov): where they applied is the website, and they leave
     // that list. Booked from the form instead: anyone still on the list under that mobile leaves it too (the form's source stays)
     const ap = old ? null : webOpenFor(f.applicant_id, mobile), web = !!ap && !!f.applicant_id && ap.id === f.applicant_id;
+    const cr = hy ? null : bookCredit(u, web ? WEB_SOURCE : source);  // the Indeed sessions' bookings from Angad's login are Jess's (16 Dec)
     const b = appendRow('Bookings', {
-      id: uid(), created_at: nowStr(), booked_by_id: hy ? old.booked_by_id : u.id, booked_by: hy ? old.booked_by : u.name, first_name: first, last_name: last, mobile: mobile,
+      id: uid(), created_at: nowStr(), booked_by_id: hy ? old.booked_by_id : cr.id, booked_by: hy ? old.booked_by : cr.name, first_name: first, last_name: last, mobile: mobile,
       source: hy ? old.source : web ? WEB_SOURCE : source, notes: notes, slot_date: day, slot_time: CONFIG.BOOK_TIME, company: CONFIG.BOOK_CO, status: 'booked', confirm_token: token().slice(0, 24),
       rebook_of: old ? old.id : '', no_whatsapp: old ? old.no_whatsapp : '', updated_at: nowStr(), short_code: bookCode(bookCodes(readTable('Bookings'))),
     });
     if (ap) { Object.assign(ap, { status: 'booked', booking_id: b.id, closed_at: '', closed_by: '', closed_why: '', updated_at: nowStr() }); writeRow('Applicants', ap); }
-    log(u, old ? 'booking_rebooked' : 'booking', '', first + ' ' + last + ' → ' + day + (web ? ' (from the website)' : ''));
+    log(u, old ? 'booking_rebooked' : 'booking', '', first + ' ' + last + ' → ' + day + (web ? ' (from the website)' : '') + (cr && cr.id !== u.id ? ' (credited to ' + cr.name + ')' : ''));
     return bookOut(b);
   });
+}
+/** Who a new booking is credited to: a CONFIG.BOOK_CREDIT rule for who booked it and where they applied (the Indeed sessions book
+ *  from Angad's login, and theirs are Jess's: Angad, 16 Dec 2026), else whoever booked it. Nobody switched off is ever credited. */
+function bookCredit(u, source) {
+  const r = (CONFIG.BOOK_CREDIT || []).filter(x => namedAs(u, x.by) && normName(x.source) === normName(source) && !(x.since && todayStr() < x.since))[0];
+  return (r && usersAll().filter(x => truthy(x.active) && namedAs(x, r.to))[0]) || u;
 }
 /** act: sent (kind confirm · remind · missed, via whatsapp · sms) · yes (they replied YES) · cancel. */
 function bookingAction(req, u) {

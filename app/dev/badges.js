@@ -469,6 +469,34 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   await post('/dev/eval', { js: "(() => { const r = readTable('Users').filter(o => o.name === 'Mumtaz Farah')[0]; r.active = 'TRUE'; writeRow('Users', r); usersChanged(); return 1; })()" });
   await post('/dev/run', { fn: 'keepWarm' });
   ok((await userAt('Mumtaz Farah')).active, 'Mumtaz\'s runs once only: switched back on by an admin, the next upkeep leaves her on');
+
+  console.log('The Indeed sessions\' appointments are Jess\'s (Angad, 16 Dec 2026: "for the bulletin, for everywhere")');
+  // Both Indeed sessions book in Book Appts from Angad's login: from 16 Dec those are Jess's, and this week's already made move to her, once
+  const bk = (t, first, mob, day, source) => api(t, 'saveBooking', { booking: { first_name: first, last_name: 'Indeed', mobile: mob, slot_date: day, source } });
+  const bOf = async id => JSON.parse((await post('/dev/eval', { js: `JSON.stringify((readTable('Bookings').filter(x => x.id === '${id}')[0] || {}).booked_by || '')` })).out);
+  const jessId = (await userAt('Jess Grace')).id, angadU = (await api(ang, 'me', {})).user;
+  const mon1 = await bk(ang, 'Tue', '07700900971', '2026-12-15', 'Indeed'), mon2 = await bk(ang, 'Thu', '07700900972', '2026-12-17', 'Indeed'), monT = await bk(ang, 'Tilly', '07700900973', '2026-12-17', 'Teamtailor');
+  await post('/dev/eval', { js: `(() => { appendRow('Bookings', { id: 'lastwk1', created_at: '2026-12-09 19:00', booked_by_id: '${angadU.id}', booked_by: '${angadU.name}', first_name: 'Lou', last_name: 'Lastweek', mobile: '07700900974', source: 'Indeed', slot_date: '2026-12-11', slot_time: '10:00', company: 'JUSS', status: 'came' });
+    appendRow('Candidates', { id: 'lastwkc', created_at: '2026-12-11 09:50', attended_date: '2026-12-11', week_ending: '2026-12-13', full_name: 'Lou Lastweek', mobile: '07700900974', booker_id: '${angadU.id}', booker_name: '${angadU.name}', company: 'LINK', booking_id: 'lastwk1', over18: 'Yes', rtw: 'British or Irish citizen' });
+    delete MEMO.Bookings; delete MEMO.Candidates; return 1; })()` });
+  await setTime('2026-12-15T09:50:00+00:00');
+  const tueIn = await ci({ full_name: 'Tue Indeed', mobile: '07700900971', email: 'tue.indeed@example.com' });
+  ok(await bOf(mon1.id) === angadU.name && await whose(tueIn.id) === angadU.name,
+    'before 16 Dec: an Indeed booking made from Angad\'s login is his, and so is the check-in that came from it (the booking\'s booker wins)');
+  await setTime('2026-12-16T09:00:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
+  const ang2 = await loginApi('angad@linkmarketing.org.uk'), rub2 = await loginApi('rubal@jussmarketing.co.uk');
+  const credLogs = () => post('/dev/eval', { js: "JSON.stringify(readTable('Log').filter(l => l.action === 'booking_credit' || (l.action === 'reassign' && /Indeed sessions/.test(l.detail))).map(l => l.action + ':' + l.candidate_id))" }).then(r => JSON.parse(r.out));
+  const logs1 = await credLogs();
+  ok(await bOf(mon1.id) === 'Jess Grace' && await bOf(mon2.id) === 'Jess Grace' && await bOf(monT.id) === angadU.name && await whose(tueIn.id) === 'Jess Grace' &&
+    await bOf('lastwk1') === angadU.name && await whose('lastwkc') === angadU.name && logs1.length === 2 && logs1.includes('reassign:' + tueIn.id),
+    '16 Dec, once: this week\'s Indeed bookings from Angad\'s login (presentations from Mon 14 Dec) and the check-in from one are Jess\'s; his Teamtailor booking and last week\'s stay his; the Log says so');
+  const newI = await bk(ang2, 'Fri', '07700900975', '2026-12-18', 'Indeed'), newT = await bk(ang2, 'Fran', '07700900976', '2026-12-18', 'Teamtailor'), rubI = await bk(rub2, 'Rory', '07700900977', '2026-12-18', 'Indeed');
+  const meB = await api(ang2, 'me', {});
+  ok(newI.booked_by === 'Jess Grace' && newI.booked_by_id === jessId && newT.booked_by === angadU.name && rubI.booked_by === 'Rubal Oshan' &&
+    (meB.bulletinNotOffice || []).some(e => e.id === jessId && e.since === '2026-12-14'),
+    'from 16 Dec: a new Indeed booking from Angad\'s login is Jess\'s as it\'s made, his Teamtailor one stays his, Rubal\'s own Indeed booking stays hers; the app is told Jess\'s appointments go on the bulletins from Mon 14 Dec');
+  await post('/dev/run', { fn: 'keepWarm' });
+  ok((await credLogs()).length === 2, 'the move runs once only');
   require('./watch').report(pageErrors); passed++;
   console.log('\nALL ' + passed + ' BADGE CHECKS PASSED (' + (process.env.JL_BACKEND === 'pg' ? 'Supabase back end' : 'Google back end') + ')');
   process.exit(0);

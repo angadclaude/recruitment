@@ -1,4 +1,4 @@
-window.APP_VERSION = '224be7d7';
+window.APP_VERSION = '523772e9';
 
 (function () {
 'use strict';
@@ -2089,7 +2089,10 @@ const HYRRE_BOOKER_ID = 'hyrremegan';  // = HYRRE_BOOKER_ID in Code.gs
  *  showed as "Office" from 28 Oct until then): the app's one "Office", as in the Day 1 results. Not named, and not counted in
  *  any number on a poster (attended, non-qualifiers, walk outs, the week's and the midweek's totals). So a poster's numbers are
  *  Today's and Appts Attended's minus the office's; the bulletin screen says how many were left off. */
-function officeAppt(c) { return !!c.office || c.booker_id === HYRRE_BOOKER_ID; }
+function officeAppt(c) { return (!!c.office || c.booker_id === HYRRE_BOOKER_ID) && !bulletinNotOffice(c); }
+/** An admin whose appointments are on the bulletins all the same (Angad, 16 Dec 2026: the Indeed sessions' appointments are Jess's,
+ *  "for the bulletin, for everywhere"), from the week the server says (BULLETIN_NOT_OFFICE in Code.gs). Only the bulletins. */
+function bulletinNotOffice(c) { return ((S.me && S.me.bulletinNotOffice) || []).some(e => e.id === c.booker_id && String(c.attended_date || '') >= e.since); }
 function bulletinNumbers(items, day, prevItems) {
   const we = weekEndingOf(day), week = [6, 5, 4, 3, 2].map(n => addDays(we, -n)), midDays = week.slice(0, 3);  // midweek = Mon, Tue, Wed
   const field = items.filter(c => !officeAppt(c)), off = items.filter(c => counted(c) && officeAppt(c));

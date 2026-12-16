@@ -3607,7 +3607,7 @@ async function fillEval(p) {
     // The office isn't on the bulletins (Angad, 19 + 20 Nov): admins, OFFICE_BOOKERS and Megan (Hyrre's AI caller, "Office" on the
     // posters from 28 Oct until then) are neither named nor counted. And the midweek is Monday, Tuesday and Wednesday only.
     const bn = new Function('S', [/function D\(ymd\) \{[^\n]*\}/, /function addDays\(ymd, n\) \{[^\n]*\}/, /function weekEndingOf\(ymd\) \{[^\n]*\}/, /function isBar\(c\) \{[^\n]*\}/, /function inRoom\(c\) \{[^\n]*\}/,
-      /function counted\(c\) \{[^\n]*\}/, /function notCounting\(c\) \{[^\n]*\}/, /const HYRRE_BOOKER_ID = [^\n]*/, /function officeAppt\(c\) \{[^\n]*\}/, /const TAGLINE = [^\n]*/, /function joinAnd\(a\) \{[^\n]*\}/,
+      /function counted\(c\) \{[^\n]*\}/, /function notCounting\(c\) \{[^\n]*\}/, /const HYRRE_BOOKER_ID = [^\n]*/, /function officeAppt\(c\) \{[^\n]*\}/, /function bulletinNotOffice\(c\) \{[^\n]*\}/, /const TAGLINE = [^\n]*/, /function joinAnd\(a\) \{[^\n]*\}/,
       /function bulletinNumbers\(items, day, prevItems\) \{[\s\S]*?\n\}/, /function midweekWording\(n\) \{[\s\S]*?\n\}/].map(fnOf).join('\n') + '; return { numbers: bulletinNumbers, wording: midweekWording };')({ users: [], me: { payTarget: 5 } });
     const appts = (day, booker, n, extra) => Array.from({ length: n }, () => Object.assign({ in_room: true, attended_date: day, booker_name: booker, booker_id: booker.toLowerCase().replace(/\W/g, '') }, extra || {}));
     const wkB = [].concat(appts('2026-11-16', 'Hasini Perera', 2), appts('2026-11-17', 'Hasini Perera', 2), appts('2026-11-18', 'Hasini Perera', 1), appts('2026-11-19', 'Hasini Perera', 1),  // 5 by Wednesday, 6 in the week
