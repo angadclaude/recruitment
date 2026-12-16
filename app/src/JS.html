@@ -2107,7 +2107,7 @@ function bulletinNumbers(items, day, prevItems) {
     const m = {};
     list.forEach(c => {
       if (c.pay_reason || !c.booker_name) return;
-      const k = c.booker_id || c.booker_name, r = (m[k] = m[k] || { key: k, name: short(c.booker_name), n: 0, bars: 0 });
+      const k = c.booker_id || c.booker_name, r = (m[k] = m[k] || { key: k, name: short(c.booker_name), n: 0, bars: 0, office: !!c.office });  // office: Jess, who's on the posters but, an admin, doesn't earn the incentive
       r.n++; if (isBar(c)) r.bars++;
     });
     return Object.keys(m).map(k => m[k]).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
@@ -2126,11 +2126,11 @@ function bulletinNumbers(items, day, prevItems) {
   };
 }
 function bulletinWording(n) {
-  const close = n.week.filter(r => r.n === n.target - 1).map(r => r.name), top = n.week.filter(r => r.n >= 2)[0];  // 1 isn't on the bulletin
+  const close = n.week.filter(r => !r.office && r.n === n.target - 1).map(r => r.name), top = n.week.filter(r => r.n >= 2)[0];  // 1 isn't on the bulletin
   return {
     tagline: n.weekday === 5 ? TAGLINE_FRI : TAGLINE,
     msgs: [
-      (n.week.some(r => r.n >= n.target) ? 'Well done to those who hit qualified for the weekly recruitment incentive!' : 'The weekly recruitment incentive is still up for grabs!') +
+      (n.week.some(r => !r.office && r.n >= n.target) ? 'Well done to those who hit qualified for the weekly recruitment incentive!' : 'The weekly recruitment incentive is still up for grabs!') +
         (close.length ? ' Great effort {' + joinAnd(close) + '}, so close!' : ''),
       n.bars2w.length ? 'Big shout out to {' + n.bars2w[0].name + '} shooting for the BAR incentive after having {' + n.bars2w[0].bars + ' BAR' + (n.bars2w[0].bars > 1 ? 's' : '') + '} over the past ' + (n.twoWeeksKnown ? '2 weeks' : 'week') + '!!'
         : top ? 'Big shout out to {' + top.name + '} leading the way with {' + top.n + '} this week!!' : 'Big shout out to everyone booking this week!!',
@@ -2142,7 +2142,7 @@ function bulletinWording(n) {
  *  the Week top 5's poster and rules (2 and above, nobody from the office) on Monday to Wednesday's appointments, with what's
  *  attended so far and two days left to hit the incentive. */
 function midweekWording(n) {
-  const hit = n.mid.filter(r => r.n >= n.target).map(r => r.name), close = n.mid.filter(r => r.n === n.target - 1).map(r => r.name), top = n.mid.filter(r => r.n >= 2)[0];
+  const hit = n.mid.filter(r => !r.office && r.n >= n.target).map(r => r.name), close = n.mid.filter(r => !r.office && r.n === n.target - 1).map(r => r.name), top = n.mid.filter(r => r.n >= 2)[0];
   return {
     tagline: TAGLINE,
     msgs: [
@@ -3898,7 +3898,7 @@ function bookForm(pre, mode) {
     '<label class="q" for="bknotes">Notes for the presenter <span class="muted">(optional)</span></label><textarea id="bknotes" class="short" maxlength="300" placeholder="e.g. driving in, has done sales before">' + h(pre.notes || '') + '</textarea>' +
     '<div class="help" style="margin-top:8px">' + (hyRe ? '🤖 Still ' + h(pre.booked_by === cfg.hyrreBy ? 'Megan' : String(pre.booked_by).split(' ')[0]) + '\'s (from Hyrre · ' + h(pre.source) + '), booked for <b>' + h(cfg.co) + ' Marketing</b>, signed ' +
       h(bookSigner(Object.assign({}, pre, { hyrre_id: '' }))) + '. Ours from now on: confirm, remind and change it here.'
-      : 'Booked for <b>' + h(cfg.co) + ' Marketing</b>, signed by you (' + h(S.me.user.name) + ').') + '</div>' +
+      : 'Booked for <b>' + h(pre.company ? bookCo(pre) : cfg.co) + ' Marketing</b>, signed by you (' + h(S.me.user.name) + ').') + '</div>' +
     '<div id="bkerr"></div><button class="btn block" id="bksave" style="margin-top:12px">' + (mode === 'edit' ? 'Save the new day →' : 'Next: send the confirmation →') + '</button>' +
     '<button class="btn ghost block" id="bkdone" style="margin-top:8px">Cancel</button>');
   const box = back.querySelector('.sheet'), di = box.querySelector('#bkdate');

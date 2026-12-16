@@ -1,0 +1,181 @@
+// The Indeed appointments are Jess's (Angad, 16 Dec 2026: "These appointments should be credited to Jess. On the J&L recruitment
+// app. Bulletins also should be same"). New Indeed bookings from his sign-in, the ones already in moved over once, whose alerts
+// they are, and the bulletins: hers are named and counted, the rest of the office still isn't, and she's never said to be
+// qualified for the incentive (an admin doesn't earn it). Both back ends.
+// Usage: node app/build.js && node app/dev/indeed.js <screenshot-dir>   (JL_BACKEND=pg: on the Supabase back end)
+'use strict';
+const { chromium } = require('playwright');
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
+
+const PORT = 8801, BASE = 'http://localhost:' + PORT, APP = BASE + '/join/';
+const SHOTS = process.argv[2] || './shots-indeed';
+fs.mkdirSync(SHOTS, { recursive: true });
+const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+
+const server = spawn(process.execPath, [path.join(__dirname, 'server.js'), String(PORT)], { stdio: ['ignore', 'pipe', 'inherit'] });
+const ready = new Promise(r => server.stdout.on('data', d => { if (/dev server/.test(String(d))) r(); }));
+process.on('exit', () => server.kill());
+
+const post = (p, b) => fetch(BASE + p, { method: 'POST', body: JSON.stringify(b) }).then(r => r.json());
+const getJson = p => fetch(BASE + p).then(r => r.json());
+async function api(token, action, payload) {
+  const r = await post('/api', Object.assign({ action, token }, payload || {}));
+  if (!r.ok) throw new Error(r.error);
+  return r.data;
+}
+const ev = async js => (await post('/dev/eval', { js })).out;
+async function loginApi(email) {
+  await api('', 'requestCode', { email });
+  const m = (await getJson('/dev/mail')).filter(x => x.to === email && /login code/.test(x.subject)).pop();
+  return (await api('', 'verifyCode', { email, code: m.subject.match(/(\d{6})/)[1] })).token;
+}
+let CLOCK_OFF = 0;
+const setTime = async iso => { CLOCK_OFF = new Date(iso).getTime() - Date.now(); return post('/dev/time', { iso }); };
+let passed = 0;
+const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ ' + msg); };
+
+(async () => {
+  await ready;
+  console.log('setup (' + (process.env.JL_BACKEND === 'pg' ? 'Supabase back end' : 'Google back end') + ')');
+  await post('/dev/run', { fn: 'setup' });
+  await post('/dev/props', { ONESIGNAL_APP_ID: 'test-app', ONESIGNAL_API_KEY: 'test-key' });
+  await setTime('2026-12-09T12:00:00+00:00');
+  // Whoever the settings name: no address is written here
+  const addr = k => ev('usersAll().filter(u => namedAs(u, CONFIG.BOOK_CREDIT[0].' + k + '))[0].email');
+  const from = await loginApi(await addr('by')), jess = await loginApi(await addr('to'));
+  const me = (await api(from, 'me')).user, her = (await api(jess, 'me')).user;
+  const otherMail = (await ev('CONFIG.BOOK_TEAM.filter(e => e.indexOf("@") >= 0).join()')).split(',').filter(e => e !== me.email && e !== her.email)[0];
+  const other = await loginApi(otherMail), third = (await api(other, 'me')).user;
+  await api(from, 'saveUser', { user: { name: 'Nathan Mcgrath', email: 'nathan@example.com', company: 'JUSS', roles: ['booker'], active: true } });
+  const nathan = (await api(from, 'listUsers')).users.find(u => u.name === 'Nathan Mcgrath');
+  let seq = 0;
+  const book = async (tok, name, day, source, extra) => { seq++; return api(tok, 'saveBooking', { booking: Object.assign({ first_name: name, last_name: 'Test', mobile: '07700900' + (200 + seq), slot_date: day, source }, extra || {}) }); };
+  const come = (b, name) => api('', 'checkin', { form: { full_name: name + ' Test', mobile: b ? b.mobile : '07700900' + (200 + (++seq)), email: name.toLowerCase() + '@example.com', over18: 'Yes', rtw: 'British or Irish citizen', privacy_ok: true,
+    source: 'Indeed', booker_id: b ? '' : nathan.id, booker_typed: b ? '' : nathan.name } });
+  const rate = () => ev("(() => { readTable('Candidates').filter(c => !c.rag).forEach(c => { c.in_room = 'TRUE'; c.rag = 'G'; c.stars = '4'; writeRow('Candidates', c); }); delete MEMO.Candidates; return 1; })()");
+  const rows = async () => JSON.parse(await ev("JSON.stringify({ b: readTable('Bookings').map(b => [b.first_name, b.booked_by, b.status]), c: readTable('Candidates').map(c => [c.full_name.split(' ')[0], c.booker_name]) })"));
+  const whoB = async () => Object.fromEntries((await rows()).b.map(x => [x[0], x[1]])), whoC = async () => Object.fromEntries((await rows()).c);
+
+  console.log('before: whoever was signed in');
+  const old = await book(from, 'Olda', '2026-12-10', 'Indeed');
+  await setTime('2026-12-10T09:45:00+00:00'); await come(old, 'Olda'); await rate();
+  await setTime('2026-12-14T12:00:00+00:00');
+  const ada = await book(from, 'Ada', '2026-12-15', 'Indeed'), ben = await book(from, 'Ben', '2026-12-15', 'Indeed');
+  const cat = await book(from, 'Cat', '2026-12-16', 'Indeed'), dan = await book(from, 'Dan', '2026-12-16', 'Indeed'), eve = await book(from, 'Eve', '2026-12-16', 'Indeed');
+  const fay = await book(from, 'Fay', '2026-12-17', 'Indeed'), gus = await book(from, 'Gus', '2026-12-16', 'Teamtailor'), hal = await book(other, 'Hal', '2026-12-16', 'Indeed');
+  // Booked from Link's own Indeed ad before the change went live: one still to come, one who has been
+  await book(from, 'Amy', '2026-12-21', 'Indeed', { notes: 'Indeed · Link Maidenhead job' }); const abe = await book(from, 'Abe', '2026-12-15', 'Indeed', { notes: 'Indeed · Link Maidenhead job' });
+  await ev("(() => { readTable('Bookings').filter(b => /^(Amy|Abe)$/.test(b.first_name)).forEach(b => { b.company = 'JUSS'; writeRow('Bookings', b); }); return 1; })()");
+  await post('/dev/run', { fn: 'keepWarm' });
+  await setTime('2026-12-15T09:45:00+00:00'); await come(ada, 'Ada'); await come(ben, 'Ben'); await come(abe, 'Abe');
+  await post('/dev/run', { fn: 'keepWarm' });
+  let b = await whoB();
+  ok(Object.keys(b).length === 11 && Object.keys(b).every(n => b[n] === (n === 'Hal' ? third.name : me.name)), 'up to 15 Dec nothing changes: an Indeed booking is whoever made it\'s (10 from ' + me.name.split(' ')[0] + '\'s sign-in, 1 ' + third.name.split(' ')[0] + '\'s)');
+  await setTime('2026-12-16T09:45:00+00:00');
+  for (const [x, n] of [[cat, 'Cat'], [dan, 'Dan'], [gus, 'Gus'], [hal, 'Hal'], [null, 'Ned'], [null, 'Nia']]) await come(x, n);
+  await rate();
+
+  console.log('16 Dec: the ones already in move to ' + her.name + ', once');
+  await setTime('2026-12-16T16:20:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
+  b = await whoB(); let c = await whoC();
+  ok(['Ada', 'Ben', 'Cat', 'Dan', 'Eve', 'Fay', 'Amy', 'Abe'].every(n => b[n] === her.name) && b.Gus === me.name && b.Hal === third.name && b.Olda === me.name,
+    'the 8 Indeed bookings from his sign-in with a presentation from Mon 14 Dec are ' + her.name + '\'s (came, missed and still to come); his Teamtailor one, ' + third.name.split(' ')[0] + '\'s Indeed one and the week before\'s stay as they were');
+  ok(['Ada', 'Ben', 'Cat', 'Dan', 'Abe'].every(n => c[n] === her.name) && c.Gus === me.name && c.Hal === third.name && c.Olda === me.name && c.Ned === nathan.name,
+    'and so are the 5 check-ins that came from them (Appts Attended, the daily stats, their page); nobody else\'s move');
+  const logs = JSON.parse(await ev("JSON.stringify(readTable('Log').filter(l => l.action === 'reassign').map(l => l.detail))"));
+  const cos = JSON.parse(await ev("JSON.stringify([readTable('Bookings').filter(b => b.company === 'LINK').map(b => b.first_name), readTable('Candidates').filter(c => c.brand === 'LINK').map(c => c.full_name.split(' ')[0])])"));
+  ok(cos[0].sort().join() === 'Abe,Amy' && cos[1].join() === 'Abe', 'the two from Link\'s own ad become LINK\'s in the same pass (so does the check-in of the one who came); everyone else\'s stays JUSS\'s');
+  ok(logs.length === 5 && logs.every(l => l.indexOf(me.name + ' → ' + her.name) === 0), 'each one is in the log: "' + logs[0] + '"');
+  await ev("(() => { const r = readTable('Bookings').filter(o => o.first_name === 'Fay')[0], f = usersAll().filter(u => namedAs(u, CONFIG.BOOK_CREDIT[0].by))[0]; r.booked_by_id = f.id; r.booked_by = f.name; writeRow('Bookings', r); return 1; })()");
+  await post('/dev/run', { fn: 'keepWarm' });
+  ok((await whoB()).Fay === me.name, 'it runs once: a booking changed by hand afterwards is left alone');
+  await ev("(() => { const r = readTable('Bookings').filter(o => o.first_name === 'Fay')[0], f = usersAll().filter(u => namedAs(u, CONFIG.BOOK_CREDIT[0].to))[0]; r.booked_by_id = f.id; r.booked_by = f.name; writeRow('Bookings', r); return 1; })()");
+
+  console.log('from now on');
+  const ian = await book(from, 'Ian', '2026-12-17', 'Indeed'), joy = await book(from, 'Joy', '2026-12-17', 'Teamtailor'), kit = await book(other, 'Kit', '2026-12-17', 'Indeed');
+  ok(ian.booked_by === her.name && joy.booked_by === me.name && kit.booked_by === third.name, 'a new Indeed booking from his sign-in is ' + her.name + '\'s; another source is his, and anyone else\'s Indeed booking is theirs');
+  const eve2 = await api(from, 'saveBooking', { booking: { first_name: 'Eve', last_name: 'Test', mobile: eve.mobile, slot_date: '2026-12-18', source: 'Indeed', rebook_of: eve.id } });
+  ok(eve2.booked_by === her.name && eve2.slot_date === '2026-12-18' && (await rows()).b.find(x => x[0] === 'Eve')[2] === 'no_show', 'a no-show rebooked from his sign-in stays ' + her.name.split(' ')[0] + '\'s: the missed one is a no-show, the new day is hers');
+  // Link's own Indeed ad (Angad, 16 Dec: hers to send "from the app from Link marketing")
+  const lia = await book(from, 'Lia', '2026-12-17', 'Indeed', { notes: 'Indeed · Link Maidenhead job' }), jus = await book(from, 'Jul', '2026-12-18', 'Indeed', { notes: 'Indeed · JUSS Uxbridge job' });
+  const say = await book(from, 'Say', '2026-12-18', 'Indeed', { notes: 'Sent her the link, driving in' }), tee = await book(from, 'Tee', '2026-12-18', 'Teamtailor', { notes: 'Indeed · Link Maidenhead job' });
+  const page = await api('', 'bookingInfo', { t: lia.confirm_token });
+  ok(lia.company === 'LINK' && lia.booked_by === her.name && page.company === 'LINK' && page.booker === her.name.split(' ')[0] && [jus, say, tee, ian].every(x => x.company === 'JUSS') && jus.booked_by === her.name,
+    'booked as "Indeed · Link Maidenhead job": ' + her.name.split(' ')[0] + '\'s and LINK\'s, on their page too; "Indeed · JUSS Uxbridge job", a note that only says "link" and another source stay JUSS\'s');
+  const n0 = (await getJson('/dev/pushes')).length;
+  await setTime('2026-12-16T18:05:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
+  const rem = (await getJson('/dev/pushes')).slice(n0).filter(p => /to remind for tomorrow/.test(p.body.headings.en)), forWho = id => rem.filter(p => JSON.stringify(p.body).indexOf(id) >= 0)[0];
+  ok(forWho(her.id) && /Fay ⏳, Ian ⏳, Lia ⏳/.test(forWho(her.id).body.contents.en) && forWho(me.id) && /Joy/.test(forWho(me.id).body.contents.en) && !/Fay|Ian|Lia/.test(forWho(me.id).body.contents.en),
+    '18:00: the reminders to send are ' + her.name.split(' ')[0] + '\'s ("' + (forWho(her.id) || { body: { headings: {} } }).body.headings.en + '"), his own Teamtailor one is his');
+
+  console.log('the bulletins');
+  const browser = await chromium.launch();
+  const pageErrors = require('./watch').watch(browser);
+  const ctx = await browser.newContext(PHONE);
+  await ctx.clock.setSystemTime(new Date(Date.now() + CLOCK_OFF));
+  await ctx.addInitScript(t => { try { if (!localStorage.getItem('lr_tok')) localStorage.setItem('lr_tok', JSON.stringify(t)); } catch (e) {} }, from);
+  const open = async () => { const p = await ctx.newPage(); await p.goto(APP + 'index.html'); await p.waitForSelector('.tabbar button[data-tab=today]'); await p.click('.tabbar button[data-tab=today]'); await p.waitForSelector('#bullDaily'); return p; };
+  let p = await open();
+  const infoIs = re => p.waitForFunction(r => { const i = document.getElementById('bimg'); return i && new RegExp(r).test(i.dataset.info || ''); }, re, { timeout: 15000 }).then(async () => JSON.parse(await p.getAttribute('#bimg', 'data-info')));
+  const names = i => i.rows.map(r => r.replace(/^\S+ /, '')).join(', '), notes = () => p.innerText('#bnotes').catch(() => ''), first = her.name.split(' ')[0];
+  const kind = async k => { await p.click('#bkind button[data-k=' + k + ']'); return infoIs('"kind":"' + k + '"'); };
+  const saveImg = async f => fs.writeFileSync(path.join(SHOTS, f), Buffer.from(await p.$eval('#bimg', i => fetch(i.src).then(r => r.arrayBuffer()).then(x => Array.from(new Uint8Array(x))))));
+  await p.click('#bullDaily');
+  const day = await infoIs('"kind":"daily"');
+  ok(day.attended === 4 && names(day) === first + ' 2, Nathan 2' && day.office.attended === 2 && /the office's 2 attended today/.test(await notes()),
+    'Wednesday\'s poster: 4 attended, "' + names(day) + '"; ' + me.name.split(' ')[0] + '\'s and ' + third.name.split(' ')[0] + '\'s own are still off it (' + day.office.attended + ')');
+  await saveImg('1-daily.jpg');
+  const mid = await kind('midweek');
+  await p.click('#bedit summary');
+  let msg = await p.inputValue('#bm0');
+  ok(mid.midTotal === 7 && names(mid) === first + ' 5, Nathan 2' && msg === 'The weekly recruitment incentive is still up for grabs!', 'Midweek: 7 attended, "' + names(mid) + '"; on 5 she isn\'t "already qualified" for an incentive she can\'t earn: "' + msg + '"');
+  await saveImg('2-midweek.jpg');
+  const wk = await kind('weekly');
+  ok(names(wk) === first + ' 5, Nathan 2' && wk.office.attended === 2, 'Week top 5: "' + names(wk) + '"');
+
+  // "When she sends the end of the day, like WhatsApp, she's able to send it from the app from Juss Marketing" (Angad, 16 Dec 2026)
+  console.log(first + '\'s phone: the WhatsApps');
+  const jctx = await browser.newContext(PHONE);
+  await jctx.clock.setSystemTime(new Date(Date.now() + CLOCK_OFF));
+  await jctx.addInitScript(x => { try { if (!localStorage.getItem('lr_tok')) localStorage.setItem('lr_tok', JSON.stringify(x)); } catch (e) {} }, jess);
+  const jp = await jctx.newPage();
+  const waText = href => decodeURIComponent((String(href).match(/[?&]text=([^&]*)/) || [])[1] || '');
+  await jp.goto(APP + 'index.html?c=bookrem'); await jp.waitForSelector('.sheet #bkprog');
+  const remind = waText(await jp.getAttribute('.sheet .trow:has-text("Fay Test") a[data-bks]', 'href')), list = await jp.innerText('.sheet');
+  ok(/Fay Test/.test(list) && /Ian Test/.test(list) && /Signed by you/.test(list) && /^Hey Fay! 👋/.test(remind) && /\*Tomorrow’s the day!\*/.test(remind) && /at \*JUSS Marketing\*/.test(remind) &&
+    remind.endsWith('Kind regards,\n*' + her.name + '*\nIn association with *JUSS Marketing Ltd*'),
+    'the 18:00 alert opens tomorrow\'s reminders: one tap each, from JUSS Marketing, ending "' + remind.split('\n').slice(-3).join(' / ') + '"');
+  await jp.screenshot({ path: path.join(SHOTS, '4-jess-reminders.png') });
+  const lRem = waText(await jp.getAttribute('.sheet .trow:has-text("Lia Test") a[data-bks]', 'href'));
+  ok(/at \*LINK Marketing\*/.test(lRem) && lRem.endsWith('Kind regards,\n*' + her.name + '*\nIn association with *LINK Marketing Ltd*') && !/JUSS/.test(lRem),
+    'Link\'s own ad: the reminder is LINK Marketing\'s all the way through, ending "' + lRem.split('\n').slice(-3).join(' / ') + '"');
+  await jp.goto(APP + 'index.html?c=thanks'); await jp.waitForSelector('.sheet .trow:has-text("Cat Test")');
+  const ty = waText(await jp.getAttribute('.sheet .trow:has-text("Cat Test") a.JUSS', 'href')), alt = await jp.getAttribute('.sheet .trow:has-text("Cat Test") a.JUSS', 'class');
+  ok(/in association with \*JUSS Marketing\*/.test(ty) && ty.endsWith('*' + her.name + '*, on behalf of JUSS Marketing recruitment team') && !/\balt\b/.test(alt),
+    'and today\'s thank-yous: JUSS is the button offered first for an Indeed one, ending "' + ty.split('\n').pop() + '"');
+  await jp.screenshot({ path: path.join(SHOTS, '5-jess-thanks.png') });
+  await jctx.close();
+  // One more the next day: still never "qualified"
+  await setTime('2026-12-17T09:45:00+00:00'); await come(fay, 'Fay'); await rate(); await setTime('2026-12-17T13:00:00+00:00');
+  await ctx.clock.setSystemTime(new Date(Date.now() + CLOCK_OFF)); await p.close(); p = await open();
+  await p.click('#bullWeek'); const wk5 = await infoIs(first + ' 6'); await p.click('#bedit summary'); msg = await p.inputValue('#bm0');
+  ok(names(wk5) === first + ' 6, Nathan 2' && /still up for grabs/.test(msg) && !/Well done to those who hit/.test(msg), 'on 6: top of the Week top 5, and the incentive is "still up for grabs" (only bookers earn it)');
+  await saveImg('3-week.jpg');
+  const last = (await api(from, 'listWeek', { weekEnding: '2026-12-13' })).items;
+  ok(last.length === 1 && last[0].booker_name === me.name && last[0].office === true, 'the week before is as it was posted: not hers, not on it');
+  // Lia missed the 17th and was rebooked from his sign-in, with nothing said about Link this time
+  const lia2 = await api(from, 'saveBooking', { booking: { first_name: 'Lia', last_name: 'Test', mobile: lia.mobile, slot_date: '2026-12-18', source: 'Indeed', rebook_of: lia.id } });
+  await setTime('2026-12-18T09:45:00+00:00'); await come(lia2, 'Lia');
+  const lc = (await api(from, 'listDay', { date: '2026-12-18' })).items.find(x => /^Lia/.test(x.full_name));
+  ok(lia2.company === 'LINK' && lia2.booked_by === her.name && lc.brand === 'LINK' && lc.booker_name === her.name, 'a Link no-show rebooked stays LINK\'s and hers; and checked in, the thank-you is LINK\'s');
+  const pay = await api(from, 'payReport', { weekEnding: '2026-12-20' });
+  ok(!pay.rows.some(r => r.name === her.name), 'and the incentive list has no ' + first + ' on it');
+
+  await browser.close();
+  require('./watch').report(pageErrors); passed++;
+  console.log('\nALL ' + passed + ' INDEED CREDIT CHECKS PASSED (' + (process.env.JL_BACKEND === 'pg' ? 'Supabase back end' : 'Google back end') + ')');
+  process.exit(0);
+})().catch(e => { console.error('\nFAILED:', e); process.exit(1); });

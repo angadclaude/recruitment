@@ -50,7 +50,7 @@ const CONFIG = {
   HANDOVER: [{ from: 'Fiza Iqbal', also: ['Fiza', 'Fizza'], to: 'angad@linkmarketing.org.uk', until: '2026-11-01' },
     { from: 'Christie Zammit', also: ['Christie', 'Christy', 'Christy Zammit'], to: 'Renzy Mendes', until: '2026-12-06' },
     { from: 'Mumtaz Farah', to: 'Monish Somalai', since: '2026-12-14', until: '2026-12-31' }],
-  BOOK_CO: 'JUSS',                // every applicant applies to JUSS Marketing, whoever books them
+  BOOK_CO: 'JUSS',                // every applicant applies to JUSS Marketing, whoever books them (Link's own Indeed ad aside: bookCompany)
   BOOK_TIME: '10:00',             // presentations: Mon–Fri at 10:00
   BOOK_REMIND_TIME: '18:00',      // the evening before (Sunday for Monday's): whoever booked them gets "N to remind for tomorrow"
   BOOK_MISSED_TIME: '10:30',      // on the day: anyone booked who hasn't checked in by now "didn't come" (and their booker is told)
@@ -2792,6 +2792,7 @@ function keepWarm() {
   try { renzyJoins(); } catch (e) { console.error(e); }  // once, from 3 Dec 2026
   try { mumtazToMonish(); } catch (e) { console.error(e); }  // once, from 14 Dec 2026
   try { indeedToJess(); } catch (e) { console.error(e); }  // once, from 16 Dec 2026
+  try { linkIndeedCompany(); } catch (e) { console.error(e); }  // once, from 16 Dec 2026
   try { maybeAvailReminder(); } catch (e) { console.error(e); }
   try { maybeDay1Results(); } catch (e) { console.error(e); }
   try { maybeDailyDigest(); } catch (e) { console.error(e); }  // each on its own: one failing never stops the rest
@@ -3332,12 +3333,36 @@ function saveBooking(req, u) {
     const cr = hy ? null : bookCredit(u, web ? WEB_SOURCE : source);  // the Indeed sessions' bookings from Angad's login are Jess's (16 Dec)
     const b = appendRow('Bookings', {
       id: uid(), created_at: nowStr(), booked_by_id: hy ? old.booked_by_id : cr.id, booked_by: hy ? old.booked_by : cr.name, first_name: first, last_name: last, mobile: mobile,
-      source: hy ? old.source : web ? WEB_SOURCE : source, notes: notes, slot_date: day, slot_time: CONFIG.BOOK_TIME, company: CONFIG.BOOK_CO, status: 'booked', confirm_token: token().slice(0, 24),
+      source: hy ? old.source : web ? WEB_SOURCE : source, notes: notes, slot_date: day, slot_time: CONFIG.BOOK_TIME, company: bookCompany(hy ? null : old, source, notes), status: 'booked', confirm_token: token().slice(0, 24),
       rebook_of: old ? old.id : '', no_whatsapp: old ? old.no_whatsapp : '', updated_at: nowStr(), short_code: bookCode(bookCodes(readTable('Bookings'))),
     });
     if (ap) { Object.assign(ap, { status: 'booked', booking_id: b.id, closed_at: '', closed_by: '', closed_why: '', updated_at: nowStr() }); writeRow('Applicants', ap); }
     log(u, old ? 'booking_rebooked' : 'booking', '', first + ' ' + last + ' → ' + day + (web ? ' (from the website)' : '') + (cr && cr.id !== u.id ? ' (credited to ' + cr.name + ')' : ''));
     return bookOut(b);
+  });
+}
+/** Whose applicant a new booking is, so which company every message to them is from. JUSS's, except someone who applied to Link
+ *  Marketing's own Indeed ad (Angad, 16 Dec 2026, on Link's Indeed account: Jess sends theirs "from the app from Link marketing"):
+ *  booked as "Indeed" with the note "Indeed · Link … job". Only that note, so "sent her the link" in someone's notes doesn't count.
+ *  A rebook stays with the company it was booked for. */
+function bookCompany(old, source, notes) {
+  if (old && old.company) return old.company;
+  return source === 'Indeed' && /^\s*indeed\s*[·\-–:]\s*link\b/i.test(notes) ? 'LINK' : CONFIG.BOOK_CO;
+}
+/** Once (Angad, 16 Dec 2026): the ones from Link's own Indeed ad booked before bookCompany went live were saved as JUSS's. They become
+ *  LINK's, and so does anyone who has checked in from one. Never before 16 Dec, so the test runs' days aren't touched. */
+function linkIndeedCompany() {
+  if (todayStr() < '2026-12-16') return;
+  const p = PropertiesService.getScriptProperties();
+  if (p.getProperty('LINK_INDEED_COMPANY')) return;
+  withLock(() => {
+    if (p.getProperty('LINK_INDEED_COMPANY')) return;
+    const ids = {}, rows = readTable('Bookings').filter(b => b.company !== 'LINK' && !b.hyrre_id && b.slot_date >= '2026-12-14' && bookCompany(null, b.source, b.notes) === 'LINK');
+    rows.forEach(b => { b.company = 'LINK'; b.updated_at = nowStr(); writeRow('Bookings', b); ids[b.id] = 1; });
+    const came = readTable('Candidates').filter(c => c.booking_id && ids[c.booking_id] && c.brand === 'JUSS');
+    came.forEach(c => { c.brand = 'LINK'; writeRow('Candidates', c); });
+    if (rows.length) log({ name: 'App' }, 'booking_edited', '', rows.length + ' from Link\'s own Indeed ad: JUSS → LINK (' + rows.map(b => bookingName(b)).join(', ') + ')');
+    p.setProperty('LINK_INDEED_COMPANY', nowStr() + ' · ' + rows.length + ' bookings, ' + came.length + ' check-ins');
   });
 }
 /** Who a new booking is credited to: a CONFIG.BOOK_CREDIT rule for who booked it and where they applied (the Indeed sessions book

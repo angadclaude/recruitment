@@ -39,7 +39,7 @@
       const pos = list.filter(o => o.n > r.n).length;  // people strictly ahead
       return Object.assign({}, r, { medal: ['🥇', '🥈', '🥉', '💿', '💿'][pos] || '💿', icons: weekIcons(r.n, target) });
     });
-    const close = list.slice(5).filter(r => r.n === target - 1);
+    const close = list.slice(5).filter(r => !r.office && r.n === target - 1);  // an admin doesn't earn the incentive
     if (close.length) rows.push({ name: joinNames(close.map(r => r.name)), n: target - 1, medal: '💪', icons: ['👏', '👏'], close: true });
     return rows;
   }
