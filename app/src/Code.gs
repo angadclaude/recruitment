@@ -42,12 +42,13 @@ const CONFIG = {
   // should be able to see Hyrre and Indeed appointments status on their logins. Just put that as a rule"). By name. Anyone here who isn't
   // on the booking team (Satpal) gets Book Appts to look at only: bookView
   BOOK_VIEW: ['Angad Oshan', 'Rubal Oshan', 'Jess Grace', 'Satpal Oshan'],
-  // The Indeed bookings' reminders (Angad, 17 Dec 2026: "for the Indeed account, Jess should be able to send reminders, and the Office phone
-  // login should also be able to send the reminders every day. And Rubal"). Everyone on the booking team could already send them, but only
-  // whoever booked them (Jess, by BOOK_CREDIT) was told at 18:00: that week every reminder that went was sent from the office phone, and on
-  // the two evenings it wasn't, nobody's went. Now the 18:00 alert for the office's Indeed bookings goes to these people (by name) and to
-  // whoever has the office phone (HYRRE.MANAGER). since: alerts from that day on (the test runs' earlier days are as they were)
-  INDEED_REMIND: { to: ['Jess Grace', 'Rubal Oshan'], office: true, since: '2026-12-17' },
+  // The reminders are the office phone's job (Angad, 17 Dec 2026: "Only the Office login should get the alert to send reminders"). From
+  // this day the "📲 N to remind for tomorrow" alert for every booking that isn't a BA's own goes to whoever has the office phone
+  // (HYRRE.MANAGER) and to nobody else, whoever booked them. Everyone on the booking team can still send from the list ("Jess should be
+  // able to send reminders… And Rubal"). Earlier that evening he'd asked for the Indeed bookings' alert to go to Jess, Rubal and the
+  // office phone; it was live for an hour and never sent (no 18:00 came). Before this day, and with nobody named for the office phone:
+  // each booking's alert goes to whoever booked it, as it always did
+  REMIND_OFFICE_FROM: '2026-12-17',
   // Someone who left: until the date, a check-in that names them (or picks them from an old list) is credited to who took
   // over, as if an admin had moved it (Angad, 26 Oct: Fiza left; anyone in for her that week is Angad's). After it: no booker.
   // Their earlier appointments stay theirs (who booked an appointment never changes after the fact: Angad, 27 Oct); the alerts
@@ -2055,7 +2056,6 @@ function namedInSettings(name) {
   if (is((CONFIG.HANDOVER || []).map(h => h.to))) out.push('a leaver\'s alerts');
   if (is((CONFIG.BOOK_CREDIT || []).map(x => x.to).concat((CONFIG.BOOK_CREDIT || []).map(x => x.by)))) out.push('the Indeed bookings\' credit');
   if (is((CONFIG.BULLETIN_NOT_OFFICE || []).map(x => x.name))) out.push('the bulletins');
-  if (is((CONFIG.INDEED_REMIND || {}).to)) out.push('the Indeed reminders\' alert');
   if (is((CONFIG.CREDIT_TO || []).map(x => x.from).concat((CONFIG.CREDIT_TO || []).map(x => x.to)))) out.push('the office\'s credit');
   return out;
 }
@@ -3662,27 +3662,16 @@ function maybeBaReminders() {
   const tomorrow = addDays(today, 1);
   remindAlerts(readTable('Bookings').filter(b => b.status === 'booked' && b.slot_date === tomorrow && String(b.remind_at).slice(0, 10) !== today && truthy(b.ba)), 'tomorrow', tomorrow);
 }
-/** Who's told that the office's Indeed bookings need their reminder (CONFIG.INDEED_REMIND): the people named and whoever has the office
- *  phone, switched on. Nobody, or before its `since`: [], and each booking's alert goes to whoever booked it, as before. */
-function indeedRemindTo(day) {
-  const r = CONFIG.INDEED_REMIND;
-  if (!r || (r.since && day < r.since)) return [];
-  const l = usersAll().filter(u => truthy(u.active) && (r.to || []).some(n => namedAs(u, n))), o = r.office ? hyrreSender() : null;
-  return o && !l.some(u => u.id === o.id) ? l.concat([o]) : l;
-}
-/** One of the office's Indeed bookings: where they applied says Indeed, and it isn't a BA's own (theirs to send) or Megan's (the office
- *  phone's, signed Megan). */
-function indeedBooking(b) { return /indeed/i.test(b.source || '') && !truthy(b.ba) && b.booked_by_id !== HYRRE_BOOKER_ID; }
-function andList(a) { return a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : (a[0] || ''); }
-/** "📲 N to remind for tomorrow" to whoever booked them, signed by them. Megan's go to Rubal and Jess (notify), signed Megan. The office's
- *  Indeed bookings: one alert, "📲 N from Indeed to remind for tomorrow", to everyone who sends them (indeedRemindTo), whoever booked them. */
+/** Whoever has the office phone, once the reminders are theirs alone (CONFIG.REMIND_OFFICE_FROM). Nobody named for the office phone, or
+ *  before that day: null, and each booking's alert goes to whoever booked it. */
+function remindOffice(day) { const f = CONFIG.REMIND_OFFICE_FROM; return f && day >= f ? hyrreSender() : null; }
+/** "📲 N to remind for tomorrow" to whoever booked them, signed by them. Megan's go to whoever has the office phone, signed Megan (nobody
+ *  named for it: Rubal and Jess, notify). From REMIND_OFFICE_FROM every other booking that isn't a BA's own counts as the office login's
+ *  too: one alert for all of them, to that login only (Angad, 17 Dec 2026: "Only the Office login should get the alert to send
+ *  reminders"). A BA's own stay the BA's. */
 function remindAlerts(rows, when, day) {
-  const by = {}, megan = CONFIG.HYRRE.BOOKER.split(' ')[0];
-  const team = indeedRemindTo(todayStr()), indeed = team.length ? rows.filter(indeedBooking) : [];
-  if (indeed.length) notify(team, '📲 ' + indeed.length + ' from Indeed to remind for ' + when, DAYS_LONG[weekday(day)] + '\'s ' + CONFIG.BOOK_TIME + ' presentation: ' +
-    indeed.map(b => b.first_name + (b.confirmed_at ? ' ✅' : ' ⏳')).join(', ') + '. Tap to send the reminders, signed by you.' +
-    (team.length > 1 ? ' Sent to ' + andList(team.map(u => u.name.split(' ')[0])) + ': the list shows who\'s already had theirs.' : ''), 'bookrem');
-  rows.filter(b => indeed.indexOf(b) < 0).forEach(b => { (by[b.booked_by_id] = by[b.booked_by_id] || []).push(b); });
+  const by = {}, megan = CONFIG.HYRRE.BOOKER.split(' ')[0], office = remindOffice(todayStr());
+  rows.forEach(b => { const k = office && !truthy(b.ba) && b.booked_by_id !== HYRRE_BOOKER_ID ? office.id : b.booked_by_id; (by[k] = by[k] || []).push(b); });
   Object.keys(by).forEach(id => {
     const list = by[id], hy = id === HYRRE_BOOKER_ID, mgr = hy ? hyrreSender() : null;
     // Megan's go to whoever sends them (the office phone); with nobody named for it (since 2 Dec), to Rubal and Jess
