@@ -83,7 +83,7 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   b = await whoB(); let c = await whoC();
   ok(['Ada', 'Ben', 'Cat', 'Dan', 'Eve', 'Fay', 'Amy', 'Abe'].every(n => b[n] === her.name) && b.Gus === me.name && b.Hal === third.name && b.Olda === me.name,
     'the 8 Indeed bookings from his sign-in with a presentation from Mon 14 Dec are ' + her.name + '\'s (came, missed and still to come); his Teamtailor one, ' + third.name.split(' ')[0] + '\'s Indeed one and the week before\'s stay as they were');
-  ok(['Ada', 'Ben', 'Cat', 'Dan', 'Abe'].every(n => c[n] === her.name) && c.Gus === me.name && c.Hal === third.name && c.Olda === me.name && c.Ned === nathan.name,
+  ok(['Ada', 'Ben', 'Cat', 'Dan', 'Abe'].every(n => c[n] === her.name) && c.Gus === me.name && c.Hal === her.name && c.Olda === me.name && c.Ned === nathan.name,
     'and so are the 5 check-ins that came from them (Appts Attended, the daily stats, their page); nobody else\'s move');
   const logs = JSON.parse(await ev("JSON.stringify(readTable('Log').filter(l => l.action === 'reassign').map(l => l.detail))"));
   const cos = JSON.parse(await ev("JSON.stringify([readTable('Bookings').filter(b => b.company === 'LINK').map(b => b.first_name), readTable('Candidates').filter(c => c.brand === 'LINK').map(c => c.full_name.split(' ')[0])])"));
@@ -125,16 +125,16 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   const saveImg = async f => fs.writeFileSync(path.join(SHOTS, f), Buffer.from(await p.$eval('#bimg', i => fetch(i.src).then(r => r.arrayBuffer()).then(x => Array.from(new Uint8Array(x))))));
   await p.click('#bullDaily');
   const day = await infoIs('"kind":"daily"');
-  ok(day.attended === 4 && names(day) === first + ' 2, Nathan 2' && day.office.attended === 2 && /the office's 2 attended today/.test(await notes()),
+  ok(day.attended === 5 && names(day) === first + ' 3, Nathan 2' && day.office.attended === 1 && /the office's 1 attended today/.test(await notes()),
     'Wednesday\'s poster: 4 attended, "' + names(day) + '"; ' + me.name.split(' ')[0] + '\'s and ' + third.name.split(' ')[0] + '\'s own are still off it (' + day.office.attended + ')');
   await saveImg('1-daily.jpg');
   const mid = await kind('midweek');
   await p.click('#bedit summary');
   let msg = await p.inputValue('#bm0');
-  ok(mid.midTotal === 7 && names(mid) === first + ' 5, Nathan 2' && msg === 'The weekly recruitment incentive is still up for grabs!', 'Midweek: 7 attended, "' + names(mid) + '"; on 5 she isn\'t "already qualified" for an incentive she can\'t earn: "' + msg + '"');
+  ok(mid.midTotal === 8 && names(mid) === first + ' 6, Nathan 2' && msg === 'The weekly recruitment incentive is still up for grabs!', 'Midweek: 8 attended, "' + names(mid) + '"; on 6 she isn\'t "already qualified" for an incentive she can\'t earn: "' + msg + '"');
   await saveImg('2-midweek.jpg');
   const wk = await kind('weekly');
-  ok(names(wk) === first + ' 5, Nathan 2' && wk.office.attended === 2, 'Week top 5: "' + names(wk) + '"');
+  ok(names(wk) === first + ' 6, Nathan 2' && wk.office.attended === 1, 'Week top 5: "' + names(wk) + '"');
 
   // "When she sends the end of the day, like WhatsApp, she's able to send it from the app from Juss Marketing" (Angad, 16 Dec 2026)
   console.log(first + '\'s phone: the WhatsApps');
@@ -161,8 +161,8 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   // One more the next day: still never "qualified"
   await setTime('2026-12-17T09:45:00+00:00'); await come(fay, 'Fay'); await rate(); await setTime('2026-12-17T13:00:00+00:00');
   await ctx.clock.setSystemTime(new Date(Date.now() + CLOCK_OFF)); await p.close(); p = await open();
-  await p.click('#bullWeek'); const wk5 = await infoIs(first + ' 6'); await p.click('#bedit summary'); msg = await p.inputValue('#bm0');
-  ok(names(wk5) === first + ' 6, Nathan 2' && /still up for grabs/.test(msg) && !/Well done to those who hit/.test(msg), 'on 6: top of the Week top 5, and the incentive is "still up for grabs" (only bookers earn it)');
+  await p.click('#bullWeek'); const wk5 = await infoIs(first + ' 7'); await p.click('#bedit summary'); msg = await p.inputValue('#bm0');
+  ok(names(wk5) === first + ' 7, Nathan 2' && /still up for grabs/.test(msg) && !/Well done to those who hit/.test(msg), 'on 7: top of the Week top 5, and the incentive is "still up for grabs" (only bookers earn it)');
   await saveImg('3-week.jpg');
   const last = (await api(from, 'listWeek', { weekEnding: '2026-12-13' })).items;
   ok(last.length === 1 && last[0].booker_name === me.name && last[0].office === true, 'the week before is as it was posted: not hers, not on it');
@@ -175,14 +175,14 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   // that week, counted, with no target; the incentive figures and Monday's email still count bookers only
   const pay = await api(from, 'payReport', { weekEnding: '2026-12-20' }), jr = pay.rows.find(r => r.name === her.name), nr = pay.rows.find(r => r.name === nathan.name);
   const payOld = await api(from, 'payReport', { weekEnding: '2026-12-13' });
-  ok(jr && jr.admin === true && jr.active === false && jr.net === 6 && jr.attended === 7 && nr && !nr.admin && !payOld.rows.some(r => r.name === her.name),
+  ok(jr && jr.admin === true && jr.active === false && jr.net === 7 && jr.attended === 8 && nr && !nr.admin && !payOld.rows.some(r => r.name === her.name),
     'Appts Attended has a row for ' + first + ' from that week: ' + (jr ? jr.net + ' appointments, ' + jr.attended + ' checked in' : 'none') + ', marked no incentive; the week before has none, as it was');
   await ctx.clock.setSystemTime(new Date(Date.now() + CLOCK_OFF)); await p.close(); p = await open();
   await p.click('.tabbar button[data-tab=pay]'); await p.waitForSelector('.payrow.payadmin');
   const prow = await p.innerText('.payrow.payadmin'), psum = await p.innerText('#page');
-  ok(new RegExp('^·\\s*' + her.name).test(prow.trim()) && /Indeed · no incentive/.test(prow) && /7 checked in/.test(prow) && !/\/5/.test(prow) && !(await p.$('.payrow.payadmin .bar')) &&
+  ok(new RegExp('^·\\s*' + her.name).test(prow.trim()) && /Indeed · no incentive/.test(prow) && /8 checked in/.test(prow) && !/\/5/.test(prow) && !(await p.$('.payrow.payadmin .bar')) &&
     /HIT 5/i.test(psum) && /0\/1/.test(psum) && /except Jess, whose appointments \(the Indeed sessions'\) have a row of their own, with no target/.test(psum),
-    'on the page: "' + her.name + ' · Indeed · no incentive · 7 checked in", no rank, no bar, no "/5"; "Hit 5" still counts bookers only (0/1)');
+    'on the page: "' + her.name + ' · Indeed · no incentive · 8 checked in", no rank, no bar, no "/5"; "Hit 5" still counts bookers only (0/1)');
   await p.screenshot({ path: path.join(SHOTS, '6-appts-attended.png'), fullPage: true });
   const m0 = (await getJson('/dev/pushes')).length;
   await setTime('2026-12-21T09:05:00+00:00'); await post('/dev/run', { fn: 'mondayPayReportEmail' });
@@ -200,6 +200,29 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   ok(await moved() === her.name && /^Nathan Mcgrath → /.test(back) && /whoever it was moved to\)$/.test(back), 'one moved to someone else before this (as on the morning of 17 Dec) goes back to her, once: "' + back + '"');
   await api(from, 'reassignBooker', { id: lid, booker_id: nathan.id }); await post('/dev/run', { fn: 'keepWarm' });
   ok(await moved() === nathan.name, me.name.split(' ')[0] + ' himself can still move one, and it stays where he put it');
+
+  // The office's appointments are credited to Jess (Angad, 17 Dec: "Rubal's appointment also goes to Jess in the office… And Satpal's
+  // appointments are also credited to Jess. Make it a rule"): from the week of Mon 14 Dec, at check-in, on Booker → Save, and once for
+  // the ones already in. Rubal's booking stays hers (Hal's, above: booked by her, his check-in is Jess's and on Jess's bulletin numbers)
+  const sat = (await api(from, 'listUsers')).users.find(u => u.name === 'Satpal Oshan');
+  const when = JSON.parse(await ev("JSON.stringify(['2026-12-13', '2026-12-14'].map(d => [" + JSON.stringify(third.name) + ", 'Satpal Oshan'].map(n => creditTo(usersAll().filter(u => u.name === n)[0], d).name)))"));
+  ok(JSON.stringify(when) === JSON.stringify([[third.name, 'Satpal Oshan'], [her.name, her.name]]) && (await whoB()).Hal === third.name,
+    'the rule starts the week of Mon 14 Dec: before it ' + third.name.split(' ')[0] + '\'s and Satpal\'s are their own, from it they\'re ' + first + '\'s; ' + third.name.split(' ')[0] + '\'s booking on Book Appts stays hers');
+  await setTime('2026-12-21T09:50:00+00:00');
+  const sci = await api('', 'checkin', { form: { full_name: 'Sol Test', mobile: '07700900299', email: 'sol@example.com', over18: 'Yes', rtw: 'British or Irish citizen', privacy_ok: true, source: 'Indeed', booker_id: sat.id, booker_typed: sat.name } });
+  const sc2 = await api(from, 'getCandidate', { id: sci.id });
+  const slog = JSON.parse(await ev("JSON.stringify(readTable('Log').filter(l => l.candidate_id === '" + sci.id + "' && l.action === 'auto_booker').map(l => l.detail))"))[0];
+  ok(sc2.booker_name === her.name && sc2.booker_typed === 'Satpal Oshan' && sc2.company === sat.company && /^Satpal Oshan's → /.test(slog || ''),
+    'someone picks Satpal at check-in: credited to ' + first + ', still in Satpal\'s company (' + sat.company + '), and the log says why: "' + slog + '"');
+  const nc = await api(other, 'reassignBooker', { id: lid, booker_id: third.id });
+  const rlog = JSON.parse(await ev("JSON.stringify(readTable('Log').filter(l => l.candidate_id === '" + lid + "' && l.action === 'reassign').map(l => l.detail))")).pop();
+  ok(nc.booker_name === her.name && /\(picked /.test(rlog) && /theirs are credited to /.test(rlog), 'Booker → Save with ' + third.name.split(' ')[0] + ' picked: it lands on ' + first + ' ("' + rlog + '")');
+  await ev("(() => { const c = readTable('Candidates').filter(x => x.id === '" + sci.id + "')[0], s = usersAll().filter(u => u.name === 'Satpal Oshan')[0]; c.booker_id = s.id; c.booker_name = s.name; writeRow('Candidates', c); " +
+    "PropertiesService.getScriptProperties().deleteProperty('OFFICE_TO_JESS'); delete MEMO.Candidates; return 1; })()");
+  await post('/dev/run', { fn: 'keepWarm' }); await post('/dev/run', { fn: 'keepWarm' });
+  const olog = JSON.parse(await ev("JSON.stringify(readTable('Log').filter(l => l.candidate_id === '" + sci.id + "' && l.action === 'reassign').map(l => l.detail))"));
+  ok((await api(from, 'getCandidate', { id: sci.id })).booker_name === her.name && olog.length === 1 && /^Satpal Oshan → /.test(olog[0]) && /Satpal's appointments are credited to /.test(olog[0]),
+    'one already under Satpal\'s name this week goes to ' + first + ', once: "' + olog[0] + '"');
 
   await browser.close();
   require('./watch').report(pageErrors); passed++;

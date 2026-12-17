@@ -101,6 +101,11 @@ const CONFIG = {
   // Bookings credited to someone else (Angad, 16 Dec 2026: the Indeed sessions, "Indeed : Link marketing" and "Juss Indeed Sales
   // Assistant", book Indeed applicants in Book Appts from his login; "the appointments that come in from there should be credited to
   // Jess and her J&L recruitment app login. For the bulletin, for everywhere"). A new booking made by `by` with that source is `to`'s.
+  // Booked or picked as themselves, credited to someone else (Angad, 17 Dec 2026: "Rubal's appointment also goes to Jess in the office…
+  // And Satpal's appointments are also credited to Jess. Make it a rule"): the office's appointments read as one name, Jess, on the
+  // weekly stats, the bulletins and Appts Attended. From the week of Mon 14 Dec; earlier weeks read as they happened. Their bookings on
+  // Book Appts stay theirs (their reminders, their alerts): it's the appointment, once the person checks in, that is Jess's.
+  CREDIT_TO: [{ from: 'Rubal Oshan', to: 'Jess Grace', since: '2026-12-14' }, { from: 'Satpal Oshan', to: 'Jess Grace', since: '2026-12-14' }],
   BOOK_CREDIT: [{ by: 'Angad Oshan', source: 'Indeed', to: 'Jess Grace', since: '2026-12-16' }],  // since: never before that day (the test runs' days)
   // Admins whose appointments are on the bulletins all the same (the office's aren't: Angad, 19–20 Nov). Jess since 16 Dec, for the
   // Indeed appointments credited to her. Only the bulletins: Day 1, the poster and the bell sheets still read her as Office.
@@ -955,6 +960,10 @@ function checkin(req) {
   const bk = bookingFor(mobile, today, name), bkBy = bk ? liveBooker(userById(bk.booked_by_id), today) : null;
   const picked = booker && bkBy && booker.id !== bkBy.id ? booker.name : '';
   if (bkBy) booker = bkBy;
+  // Rubal's and Satpal's are credited to Jess (CONFIG.CREDIT_TO, 17 Dec): whoever they picked, typed or were booked by. The candidate
+  // stays in that person's company (a JUSS recruiter's candidate is still JUSS's)
+  const asBooked = booker, creditedTo = creditTo(booker, today);
+  if (creditedTo && booker && creditedTo.id !== booker.id) booker = creditedTo;
   // Repeat check (last 6 months + old form history) before taking the lock: those rows don't change today.
   const rep = findRepeat(readTable('Candidates'), mobile, email, today);
 
@@ -968,7 +977,7 @@ function checkin(req) {
       full_name: name, mobile: mobile, email: email, over18: f.over18,
       booker_typed: String(f.booker_typed || (gone ? gone.name : '')).trim().slice(0, 60),
       booker_id: booker ? booker.id : '', booker_name: booker ? booker.name : '',
-      company: booker ? booker.company : '',
+      company: booker ? (asBooked || booker).company : '',
       source: String(f.source || '').slice(0, 40), rtw: f.rtw,
       visa_expiry: rtwLevel(f.rtw) === 'visa' ? String(f.visa_expiry || '') : '',
       privacy_ok: 'TRUE',
@@ -990,6 +999,7 @@ function checkin(req) {
   if (res.isNew) log(null, 'checkin', res.c.id, name);
   if (res.isNew && auto && !bk) log(null, 'auto_booker', res.c.id, '"' + res.c.booker_typed + '" → ' + auto.name);
   if (res.isNew && gone && !bk) log(null, 'auto_booker', res.c.id, 'picked ' + gone.name + ' (switched off) → ' + (booker ? booker.name : 'no booker'));
+  if (res.isNew && asBooked && booker && asBooked.id !== booker.id) log(null, 'auto_booker', res.c.id, asBooked.name + '\'s → ' + booker.name + ' (the office\'s appointments are credited to ' + booker.name.split(' ')[0] + ')');
   if (res.isNew && bk) log(null, 'booking_came', res.c.id, 'booked by ' + bk.booked_by + ' for ' + bk.slot_date + (picked ? ' (they picked ' + picked + ')' : '') +
     (bk.mobile !== mobile ? ' (found by name: booked under another mobile)' : ''));
   const nq = nonQualifier(res.c);
@@ -1553,8 +1563,9 @@ function reassignBooker(req, u) {
   if (!isAdmin(u)) throw new Error('Admin only');
   return withLock(() => {
     const c = getC(req.id);
-    const b = userById(req.booker_id);
-    if (!b) throw new Error('Booker not found');
+    const picked = userById(req.booker_id);
+    if (!picked) throw new Error('Booker not found');
+    const b = creditTo(picked, c.attended_date);  // Rubal's and Satpal's are credited to Jess (CONFIG.CREDIT_TO)
     if (c.booker_id === b.id) return shape(c, u);
     // An appointment from the Indeed sessions stays with whoever those are credited to (Jess), whoever the candidate picked and
     // whichever sign-in booked it (Angad, 17 Dec 2026, after two were moved to someone else by hand that morning). Only he moves one.
@@ -1562,17 +1573,47 @@ function reassignBooker(req, u) {
     if (held && b.id !== held.to.id && !namedAs(u, held.rule.by)) throw new Error(String(c.full_name).split(' ')[0] + ' came from an Indeed booking, and those are ' + held.to.name.split(' ')[0] +
       '\'s (Angad\'s rule, for the bulletin and everywhere). Only ' + String(held.rule.by).split(' ')[0] + ' can move one.');
     const before = c.booker_name || c.booker_typed, oldId = c.booker_id, was = coachOf(userById(c.booker_id)), now = coachOf(b);
-    c.booker_id = b.id; c.booker_name = b.name; followCompany(c, b.company);
+    c.booker_id = b.id; c.booker_name = b.name; followCompany(c, picked.company);  // the company of whoever was picked
     writeRow('Candidates', c);
     // Already on availability: their coach is whoever booked them, so the new booker (not a coach picked by hand, or 🏢 Office)
     readTable('Availability').filter(r => r.candidate_id === c.id && (!r.coach_id || r.coach_id === oldId || (was && r.coach_id === was.id))).forEach(r => {
       r.coach_id = now ? now.id : ''; r.coach_name = now ? now.name : b.name; writeRow('Availability', r);
     });
-    log(u, 'reassign', c.id, before + ' → ' + b.name);
+    log(u, 'reassign', c.id, before + ' → ' + b.name + (b.id !== picked.id ? ' (picked ' + picked.name + ': theirs are credited to ' + b.name.split(' ')[0] + ')' : ''));
     return shape(c, u);
   });
 }
 
+/** Who an appointment is credited to when it would be b's (CONFIG.CREDIT_TO: Rubal's and Satpal's → Jess), for a check-in on that day.
+ *  Nobody switched off is ever credited: with no one active to credit, it stays b's. */
+function creditTo(b, day) {
+  if (!b) return b;
+  const r = (CONFIG.CREDIT_TO || []).filter(x => namedAs(b, x.from) && !(x.since && day < x.since))[0];
+  return (r && usersAll().filter(x => truthy(x.active) && namedAs(x, r.to))[0]) || b;
+}
+/** Once (Angad, 17 Dec 2026): this week's appointments already under Rubal's or Satpal's name go to Jess (CONFIG.CREDIT_TO, from each
+ *  rule's since). Their company stays as it was (a JUSS recruiter's candidate is still JUSS's). Never before 17 Dec. */
+function officeToJess() {
+  if (todayStr() < '2026-12-17') return;
+  const p = PropertiesService.getScriptProperties();
+  if (p.getProperty('OFFICE_TO_JESS')) return;
+  withLock(() => {
+    if (p.getProperty('OFFICE_TO_JESS')) return;
+    let n = 0;
+    readTable('Candidates').filter(c => c.booker_id && c.attended_date >= '2026-12-14').forEach(c => {
+      const old = userById(c.booker_id), to = creditTo(old, c.attended_date);
+      if (!old || !to || to.id === old.id) return;
+      const was = coachOf(old), now = coachOf(to);
+      c.booker_id = to.id; c.booker_name = to.name; writeRow('Candidates', c);
+      readTable('Availability').filter(a => a.candidate_id === c.id && (!a.coach_id || a.coach_id === old.id || (was && a.coach_id === was.id))).forEach(a => {
+        a.coach_id = now ? now.id : ''; a.coach_name = now ? now.name : to.name; writeRow('Availability', a);
+      });
+      log({ name: 'App' }, 'reassign', c.id, old.name + ' → ' + to.name + ' (Angad, 17 Dec: ' + old.name.split(' ')[0] + '\'s appointments are credited to ' + to.name.split(' ')[0] + ')');
+      n++;
+    });
+    p.setProperty('OFFICE_TO_JESS', nowStr() + ' · ' + n + ' check-ins');
+  });
+}
 /** A check-in that came from a booking a CONFIG.BOOK_CREDIT rule credits to someone (the Indeed sessions' → Jess): { rule, to }, else null.
  *  Not Hyrre's, and only while the booking is still that person's. */
 function creditHeld(c) {
@@ -1980,6 +2021,7 @@ function namedInSettings(name) {
   if (is((CONFIG.HANDOVER || []).map(h => h.to))) out.push('a leaver\'s alerts');
   if (is((CONFIG.BOOK_CREDIT || []).map(x => x.to).concat((CONFIG.BOOK_CREDIT || []).map(x => x.by)))) out.push('the Indeed bookings\' credit');
   if (is((CONFIG.BULLETIN_NOT_OFFICE || []).map(x => x.name))) out.push('the bulletins');
+  if (is((CONFIG.CREDIT_TO || []).map(x => x.from).concat((CONFIG.CREDIT_TO || []).map(x => x.to)))) out.push('the office\'s credit');
   return out;
 }
 /** Someone whose alerts reach a person: switched on with an email, or switched off with someone taking theirs. */
@@ -2162,7 +2204,7 @@ function linkTypedBookings(b, u) {
   if (!readTable('Candidates').some(match)) return 0;
   const n = withLock(() => {
     const rows = readTable('Candidates').filter(match);
-    rows.forEach(c => { c.booker_id = b.id; c.booker_name = b.name; c.company = b.company; writeRow('Candidates', c); });
+    rows.forEach(c => { const to = creditTo(b, c.attended_date); c.booker_id = to.id; c.booker_name = to.name; c.company = b.company; writeRow('Candidates', c); });
     return rows.length;
   });
   if (n) log(u, 'link_bookings', '', n + ' check-in' + (n > 1 ? 's' : '') + ' typed their name or other names → ' + b.name);
@@ -2864,6 +2906,7 @@ function keepWarm() {
   try { mumtazToMonish(); } catch (e) { console.error(e); }  // once, from 14 Dec 2026
   try { indeedToJess(); } catch (e) { console.error(e); }  // once, from 16 Dec 2026
   try { indeedBackToJess(); } catch (e) { console.error(e); }  // once, from 17 Dec 2026
+  try { officeToJess(); } catch (e) { console.error(e); }  // once, from 17 Dec 2026
   try { linkIndeedCompany(); } catch (e) { console.error(e); }  // once, from 16 Dec 2026
   try { maybeAvailReminder(); } catch (e) { console.error(e); }
   try { maybeDay1Results(); } catch (e) { console.error(e); }
