@@ -1,4 +1,4 @@
-window.APP_VERSION = 'c9d69414';
+window.APP_VERSION = '6b3bdc96';
 
 (function () {
 'use strict';
@@ -1355,7 +1355,9 @@ function initials(name) { return String(name || '?').split(' ').filter(String).s
 function tabs() {
   const t = [];
   if (isPresenter()) t.push(['today', 'Today']);
-  if (canBook()) t.push(['book', 'Book Appts']);  // Jess, Rubal, Angad: book after the call, send the details (Angad, 23 Oct)
+  // Jess, Rubal, Angad: book after the call, send the details (Angad, 23 Oct). And whoever is named to look (Satpal, 17 Dec: "me and
+  // Satpal just need to see the tabs I see on my login"): the same tabs in the same order as Angad's, Book Appts second
+  if (bookSee()) t.push(['book', 'Book Appts']);
   if (isBooker()) t.push(['mine', 'Mine']);
   if (ownBook()) t.push(['book', 'Book Appts']);  // a booker or presenter: their own bookings only (17 Dec), after Mine so it stays their first tab
   // Bookers chase from Mine's "Do now" (Angad, 29 Oct: "a much simpler view"); admins keep the Chase tab
@@ -1364,7 +1366,6 @@ function tabs() {
   if ((isBooker() || roles().indexOf('presenter') >= 0) && !isAdmin()) t.push(['avail', 'NS Availability']);  // everyone's: bookers read it, presenters fill it in (Angad, 27 Oct); admins have it in Day 1
   if (isAdmin()) t.push(['academy', 'Day 1']);
   if (isAdmin()) t.push(['all', 'All']);
-  if (bookLook()) t.push(['book', 'Book Appts']);  // named to look (Satpal, 17 Dec): next to Appts Attended, so the tabs before it stay where they were
   t.push(['pay', 'Appts Attended']);  // was "Incentive" (Angad, 20 Oct)
   if (isAdmin() && !isBooker() && !bookSee()) t.push(['team', 'Team']);  // an admin who also books (or books appointments): Team is in the menu (7 tabs don't fit a phone)
   if (t.length > 6) t.splice(t.findIndex(x => x[0] === 'mine'), 1);  // still too many: their own candidates move to the menu too
