@@ -224,6 +224,19 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   ok((await api(from, 'getCandidate', { id: sci.id })).booker_name === her.name && olog.length === 1 && /^Satpal Oshan → /.test(olog[0]) && /Satpal's appointments are credited to /.test(olog[0]),
     'one already under Satpal\'s name this week goes to ' + first + ', once: "' + olog[0] + '"');
 
+  // Once: a rating changed by mistake on 17 Dec goes back to what it was, only if it's still exactly as that tap left it
+  const putBack = async (rag, at) => {
+    await ev("(() => { delete MEMO.Candidates; const old = readTable('Candidates').filter(x => x.id === '5109a973543e')[0]; " +
+      "const row = { id: '5109a973543e', created_at: '2026-11-02 09:28', attended_date: '2026-11-02', week_ending: '2026-11-08', full_name: 'Put Back', mobile: '07700900998', email: 'pb@example.com', " +
+      "in_room: 'TRUE', rag: '" + rag + "', stars: '4', notes_at: '" + at + "' }; if (old) { Object.assign(old, row); writeRow('Candidates', old); } else appendRow('Candidates', row); " +
+      "PropertiesService.getScriptProperties().deleteProperty('RATING_PUT_BACK'); delete MEMO.Candidates; return 1; })()");
+    await post('/dev/run', { fn: 'keepWarm' }); await post('/dev/run', { fn: 'keepWarm' });
+    return JSON.parse(await ev("JSON.stringify((() => { delete MEMO.Candidates; const c = readTable('Candidates').filter(x => x.id === '5109a973543e')[0]; return [c.rag, String(c.stars), readTable('Log').filter(l => l.candidate_id === c.id && /put back/.test(l.detail)).length]; })())"));
+  };
+  const pb1 = await putBack('A', '2026-12-17 12:27'), pb2 = await putBack('G', '2026-12-17 12:40');
+  ok(JSON.stringify(pb1) === '["R","",1]' && JSON.stringify(pb2) === '["G","4",1]',
+    'a rating changed by mistake at 12:27 on 17 Dec goes back to Red with no stars, once, with a log line; one changed by hand since is left as it is');
+
   await browser.close();
   require('./watch').report(pageErrors); passed++;
   console.log('\nALL ' + passed + ' INDEED CREDIT CHECKS PASSED (' + (process.env.JL_BACKEND === 'pg' ? 'Supabase back end' : 'Google back end') + ')');
