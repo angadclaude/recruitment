@@ -237,6 +237,34 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   ok(JSON.stringify(pb1) === '["R","",1]' && JSON.stringify(pb2) === '["G","4",1]',
     'a rating changed by mistake at 12:27 on 17 Dec goes back to Red with no stars, once, with a log line; one changed by hand since is left as it is');
 
+  // The Indeed bookings' reminders (Angad, 17 Dec 2026: "for the Indeed account, Jess should be able to send reminders, and the Office phone
+  // login should also be able to send the reminders every day. And Rubal"). They could all send them already; from 17 Dec the 18:00 alert
+  // for the office's Indeed bookings goes to all three, whoever booked them (on 16 Dec, above, it went to whoever booked them only)
+  console.log('the Indeed reminders');
+  const officeName = await ev('CONFIG.HYRRE.MANAGER');
+  await api(from, 'saveUser', { user: { name: officeName, email: 'officephone@example.com', company: 'JUSS', roles: ['booker', 'admin'], active: true } });
+  const office = (await api(from, 'listUsers')).users.find(u => u.name === officeName), officeTok = await loginApi('officephone@example.com');
+  await setTime('2026-12-21T12:00:00+00:00');
+  const pat = await book(from, 'Pat', '2026-12-22', 'Indeed'), quin = await book(other, 'Quin', '2026-12-22', 'Indeed'), rae = await book(jess, 'Rae', '2026-12-22', 'Teamtailor');
+  const n1 = (await getJson('/dev/pushes')).length;
+  await setTime('2026-12-21T18:05:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
+  const rem2 = (await getJson('/dev/pushes')).slice(n1).filter(p => /to remind for tomorrow/.test(p.body.headings.en));
+  const got = id => rem2.filter(p => JSON.stringify(p.body).indexOf(id) >= 0).map(p => p.body.headings.en).sort().join(' | ');
+  const ind = rem2.find(p => /from Indeed/.test(p.body.headings.en)) || { body: { headings: {}, contents: {} } }, f1 = u => u.name.split(' ')[0];
+  ok(pat.booked_by === her.name && quin.booked_by === third.name && ind.body.headings.en === '📲 2 from Indeed to remind for tomorrow' &&
+    ind.body.contents.en === 'Tuesday\'s 10:00 presentation: Pat ⏳, Quin ⏳. Tap to send the reminders, signed by you. Sent to ' + f1(her) + ', ' + f1(third) + ' and ' + f1(office) + ': the list shows who\'s already had theirs.' &&
+    got(third.id) === '📲 2 from Indeed to remind for tomorrow' && got(office.id) === '📲 2 from Indeed to remind for tomorrow' && got(me.id) === '',
+    'Mon 21 Dec 18:00: one alert for the Indeed bookings, whoever booked them, to ' + f1(her) + ', ' + f1(third) + ' and the office phone (' + f1(office) + '): "' + ind.body.headings.en + '" / "' + ind.body.contents.en + '"');
+  ok(got(her.id) === '📲 1 to remind for tomorrow | 📲 2 from Indeed to remind for tomorrow' && /Rae ⏳/.test(rem2.find(p => p.body.headings.en === '📲 1 to remind for tomorrow').body.contents.en) &&
+    (await ev("JSON.stringify([indeedRemindTo('2026-12-16').length, indeedRemindTo('2026-12-17').length])")) === '[0,3]',
+    'her own Teamtailor booking is still hers alone ("📲 1 to remind for tomorrow"); the rule starts on 17 Dec (before it, each booking\'s alert went to whoever booked it)');
+  const sent = [await api(other, 'bookingAction', { id: pat.id, act: 'sent', kind: 'remind', via: 'whatsapp' }), await api(officeTok, 'bookingAction', { id: quin.id, act: 'sent', kind: 'remind', via: 'whatsapp' }),
+    await api(jess, 'bookingAction', { id: rae.id, act: 'sent', kind: 'remind', via: 'sms' })];
+  await setTime('2026-12-21T18:20:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
+  ok(sent[0].remind_by === third.name && sent[1].remind_by === office.name && sent[2].remind_by === her.name && sent.every(b => /^2026-12-21 18:0/.test(b.remind_at)) &&
+    !(await getJson('/dev/pushes')).slice(n1).filter(p => /to remind for tomorrow/.test(p.body.headings.en)).slice(rem2.length).length,
+    'each of the three can send them: ' + f1(third) + ' sends ' + f1(her) + '\'s Pat, the office phone sends ' + f1(third) + '\'s Quin, ' + f1(her) + ' sends her own; no second alert that evening');
+
   await browser.close();
   require('./watch').report(pageErrors); passed++;
   console.log('\nALL ' + passed + ' INDEED CREDIT CHECKS PASSED (' + (process.env.JL_BACKEND === 'pg' ? 'Supabase back end' : 'Google back end') + ')');
