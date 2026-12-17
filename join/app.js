@@ -1,4 +1,4 @@
-window.APP_VERSION = '6c5cd238';
+window.APP_VERSION = 'c64e862c';
 
 (function () {
 'use strict';
@@ -903,28 +903,31 @@ function startBooked() {
 }
 function renderBooked(w, keepScroll) {
   if (!keepScroll) scrollTop();
-  const co = w.company === 'LINK' ? 'LINK' : 'JUSS', brand = co + ' Marketing', office = OFFICES[co], time = w.slot_time || '10:00';
-  brandTheme(co);
+  // A BA's (17 Dec): the Indeed account they applied to is the only name on it (no company logo), and they come in at 9:45
+  // (Angad: "should not carry any JUSS Marketing or Link Marketing logos or name"): no logo, the app's neutral colours; Maps is their company's pin
+  const co = w.company === 'LINK' ? 'LINK' : 'JUSS', ba = !!w.ba, brand = ba ? w.account || '' : co + ' Marketing', time = (ba && w.arrive) || w.slot_time || '10:00';
+  const office = OFFICES[co];
+  brandTheme(ba ? '' : co);
   const days = Math.round((D(w.slot_date) - D(w.today || londonToday())) / 86400000);
   const when = days > 1 ? 'In ' + days + ' days' : days === 1 ? 'TOMORROW 👀' : days === 0 ? 'TODAY 🔥' : fmt(w.slot_date);
   const see = days === 0 ? 'today' : days === 1 ? 'tomorrow' : DAYS_LONG[D(w.slot_date).getUTCDay()];
   // In their calendar for 90 minutes, the long end of "approximately 60–90 minutes"
   const end = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + 90, pad = n => String(n).padStart(2, '0');
   const ymd = w.slot_date.replace(/-/g, ''), t0 = time.replace(':', '') + '00', t1 = pad(Math.floor(end / 60)) + pad(end % 60) + '00';
-  const gcal = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent('Meet the team – ' + brand) +
+  const gcal = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(ba ? 'Interview' + (brand ? ' – ' + brand : '') : 'Meet the team – ' + brand) +
     '&dates=' + ymd + 'T' + t0 + '/' + ymd + 'T' + t1 + '&ctz=Europe/London&location=' + encodeURIComponent(office.address) +
-    '&details=' + encodeURIComponent('Office wear / smart casual. No documents needed. Arrive 10 minutes early.');
+    '&details=' + encodeURIComponent('Office wear / smart casual. No documents needed.' + (ba ? '' : ' Arrive 10 minutes early.'));
   const sec = (icon, title) => '<section class="evsec"><div class="evsec-h"><span>' + icon + '</span>' + title + '</div>';
-  $app.innerHTML = '<div class="wl wl-' + co + '">' +
-    '<div class="wl-hero">' + FX + '<img class="wl-logo" src="' + LOGOS[co] + '" alt="' + h(brand) + '">' +
-    '<h1>You\'re booked in, <span class="gname">' + h(w.first_name) + '</span> 🎉</h1><p>To <b>meet the team</b> at <b>' + h(brand) + '</b></p>' +
+  $app.innerHTML = '<div class="wl wl-' + (ba ? 'BA' : co) + '">' +
+    '<div class="wl-hero">' + FX + (ba ? '' : '<img class="wl-logo" src="' + LOGOS[co] + '" alt="' + h(brand) + '">') +
+    '<h1>You\'re booked in, <span class="gname">' + h(w.first_name) + '</span> 🎉</h1><p>' + (ba ? 'For your <b>interview</b>' + (brand ? ' with <b>' + h(brand) + '</b>' : '') : 'To <b>meet the team</b> at <b>' + h(brand) + '</b>') + '</p>' +
     '<span class="wl-pill">' + h(when) + '</span></div>' +
     sec('📅', 'When and where') + '<div class="qcard"><div class="wl-date">' + h(fmtLong(w.slot_date)) + '</div>' +
-    '<div class="wl-time">⏰ ' + h(fmt12(time)) + ' · approximately 60–90 minutes</div><p>📍 ' + h(office.address) + '<br><span class="muted small">2 mins from Slough station · exit from platform 5</span></p>' +
+    '<div class="wl-time">⏰ ' + (ba ? 'Please come in for ' : '') + h(fmt12(time)) + ' · approximately 60–90 minutes</div><p>📍 ' + h(office.address) + '<br><span class="muted small">2 mins from Slough station · exit from platform 5</span></p>' +
     '<div class="row"><a class="btn sm" href="' + h(office.maps) + '" target="_blank" rel="noopener">🗺️ Google Maps</a>' +
     '<a class="btn ghost sm" href="' + h(gcal) + '" target="_blank" rel="noopener">📅 Add to calendar</a></div></div></section>' +
     sec('✅', 'Good to know') + '<div class="wl-bring"><div><span>👔</span>Office wear / smart casual</div><div><span>📄</span>No documents needed yet</div>' +
-    '<div><span>🚗</span>Parking right outside the main entrance</div><div><span>⏰</span>Arrive 10 minutes early</div></div></section>' +
+    '<div><span>🚗</span>Parking right outside the main entrance</div>' + (ba ? '' : '<div><span>⏰</span>Arrive 10 minutes early</div>') + '</div></section>' +
     '<p class="center muted small" style="margin:18px 0 110px">Questions? Just reply to the message' + (w.booker ? ' from ' + h(w.booker) : '') + ' 💬</p>' +
     '<div class="wl-cta" id="cta"></div></div>';
   const cta = document.getElementById('cta');
@@ -3559,6 +3562,21 @@ function bookings() { return (S.bookings && S.bookings.items) || []; }
 function bookById(id) { return bookings().filter(b => b.id === id)[0] || null; }
 function bookName(b) { return (b.first_name + ' ' + (b.last_name || '')).trim(); }
 function bookCo(b) { return b.company === 'LINK' ? 'LINK' : 'JUSS'; }
+/** Booked by a BA (a booker or presenter) for themselves (17 Dec 2026): their own wording, the Indeed account's name, 9:45, 22:00. */
+function bookBA(b) { return String((b && b.ba) || '').toUpperCase() === 'TRUE'; }
+/** The one name on everything they get: JUSS / LINK Marketing, or for a BA's the Indeed account they applied to and nothing else
+ *  (Angad, 17 Dec 2026: "The BA's message should not carry any JUSS Marketing or Link Marketing logos or name. It should be the person's
+ *  Indeed account… they're recruiting on behalf of themselves"). A BA's with no account: no name at all (''). */
+function bookBrand(b) { return bookBA(b) ? b.account || '' : bookCo(b) + ' Marketing'; }
+/** "9:45am": when a BA's people are asked to come in (the presentation is still 10:00). */
+function bookArrive(b) { return bookBA(b) ? bookCfg().baTime || '09:45' : b.slot_time || bookCfg().time; }
+function ampm(hm) { return fmt12(hm).replace(' AM', 'am').replace(' PM', 'pm'); }
+/** The office's Google Maps pin: the one exception to "no company name" for a BA's (Angad, 17 Dec: a JUSS BA's shows JUSS Marketing's
+ *  pin, a LINK BA's LINK Marketing's, "that is okay"). A BA's booking is always in their own company. */
+function bookMaps(b) { return OFFICES[bookCo(b)].maps; }
+function bookClosed(ymd) { return (bookCfg().closed || []).indexOf(ymd) >= 0; }
+/** The next n weekdays the office is open, from tomorrow (a BA's "sorry we missed you": not "Monday to Friday" over Christmas). */
+function bookOpenDays(n) { const out = []; for (let d = addDays(S.me.today, 1); out.length < n; d = addDays(d, 1)) { const w = D(d).getUTCDay(); if (w > 0 && w < 6 && !bookClosed(d)) out.push(d); } return out; }
 /** Booked in Hyrre (Megan, or by hand there): approved there, Hyrre sends their confirmation; ours is only the reminder (30 Oct). */
 function bookHy(b) { return !!b.hyrre_id; }
 /** From Hyrre, or a rebook (of a rebook…) of one that was: still Megan's, or whoever Hyrre credited (the server decides the same way). */
@@ -3590,6 +3608,7 @@ function bookUpsert(b) {
 }
 /** Their "You're booked in" page with the CONFIRM button (the link carries their first name + day, so it opens instantly). */
 function bookPage(b) {
+  if (bookBA(b)) return bookLink(b);  // a BA's: the short link, whose page and card carry no company name
   const base = ((S.me.links && S.me.links.checkin) || '').replace(/checkin\.html.*$/, '');
   return b.confirm_token && base ? base + 'booked.html?t=' + b.confirm_token + '&n=' + encodeURIComponent(b.first_name) + '&d=' + b.slot_date : '';
 }
@@ -3599,6 +3618,7 @@ function bookPage(b) {
  *  both are in the message. No code yet (a phone's older copy of the booking): the long link. */
 function bookLink(b) {
   const base = ((S.me.links && S.me.links.checkin) || '').replace(/checkin\.html.*$/, '');
+  if (bookBA(b)) return b.short_code && base ? base + 'i/' + b.short_code : '';  // a BA's (…/i/<code>): a card with no company on it
   return b.short_code && base ? base + (bookCo(b) === 'LINK' ? 'bl/' : 'b/') + b.short_code : bookPage(b);
 }
 /** "Rubal or Jess": who hosts the presentation (CONFIG.BOOK_HOSTS in Code.gs, never a name typed into a message). */
@@ -3610,7 +3630,7 @@ function bookDoneBy(b) {
 }
 /** The card WhatsApp shows for their link: the same words as the page's preview tags (app/build.js makes those from BOOK_HOSTS too). */
 const BOOK_CARD_TITLE = 'You\'re booked in';
-function bookCardDesc() { return 'Tap to confirm you\'re coming. ' + bookHosts() + ' will have your name ready at the door.'; }
+function bookCardDesc(b) { return 'Tap to confirm you\'re coming.' + (b && bookBA(b) ? '' : ' ' + bookHosts() + ' will have your name ready at the door.'); }
 /** "Kind regards, *Jess Grace*, In association with *JUSS Marketing Ltd*": whoever sends it (it's their WhatsApp they reply to).
  *  Hyrre's: whoever booked them, "Megan" for hers (Angad, 30 Oct: "she's the one booking"). */
 function bookSigner(b) {
@@ -3620,7 +3640,10 @@ function bookSigner(b) {
   if (n === megan) return megan.split(' ')[0];
   return bookHy(b) && n ? n : S.me.user.name;
 }
-function bookSign(b) { return 'Kind regards,\n*' + bookSigner(b) + '*\nIn association with *' + bookCo(b) + ' Marketing Ltd*'; }
+function bookSign(b) {
+  if (bookBA(b)) return bookSigner(b).split(' ')[0] + (bookBrand(b) ? '\n' + bookBrand(b) : '');  // a BA's: their first name and the Indeed account's name, nothing else
+  return 'Kind regards,\n*' + bookSigner(b) + '*\nIn association with *' + bookCo(b) + ' Marketing Ltd*';
+}
 /** Megan's messages go from the office phone only, when someone is named for it (CONFIG.HYRRE.MANAGER; Renzy since 3 Dec). On anyone
  *  else's phone her bookings say who sends them instead of offering a send (Angad, 9 Nov: Rubal sent one signed Megan from her own phone,
  *  "it confuses somebody"). Nobody managing Megan: everyone sends them, signed Megan, as before. */
@@ -3632,6 +3655,7 @@ function bookSignedBy(b) { return bookSigner(b) === S.me.user.name ? 'signed by 
 /** The booking confirmation (Angad, 23 Oct): the thank-you's style, no hearts. Before they come it's "meet the team", never
  *  "Appointment Presentation" (Angad, 12 Nov: the same words as Megan's final wording, in every message and on their page). */
 function msgBookConfirm(b) {
+  if (bookBA(b)) return msgBaConfirm(b);
   const co = bookCo(b);
   return 'Hey ' + b.first_name + '! 👋\n\n' +
     'Great speaking with you! You’re *booked in* to *meet the team* 🎉\n\n' +
@@ -3652,6 +3676,7 @@ function msgBookConfirm(b) {
  *  directions: <Google Maps>" under the place ("I need people to click on it and get to the place"). No earnings line and no "See
  *  you tomorrow!" (he took both out). Already confirmed: no link of theirs (nothing to confirm). No page: YES in the same tone. */
 function msgBookRemind(b) {
+  if (bookBA(b)) return msgBaRemind(b);
   const n = bookDaysTo(b.slot_date), day = n === 0 ? 'today' : n === 1 ? 'tomorrow' : DAYS_LONG[D(b.slot_date).getUTCDay()], co = bookCo(b);
   const link = b.confirmed_at ? '' : bookLink(b);
   return 'Hey ' + b.first_name + '! 👋\n\n' +
@@ -3669,20 +3694,65 @@ function msgBookRemind(b) {
 }
 /** The first link in the message is theirs: that's the one WhatsApp makes its card from (not the confirmation, where the Google
  *  Maps link comes first, nor a reminder to someone already confirmed, which has no link of theirs). */
-function bookHasCard(msg) { const m = /https?:\/\/\S+/.exec(msg); return !!m && /\/bl?\/[a-z0-9]{6,12}$|\/booked\.html\?t=/.test(m[0]); }
+function bookHasCard(msg) { const m = /https?:\/\/\S+/.exec(msg); return !!m && /\/(bl?|i)\/[a-z0-9]{6,12}$|\/booked\.html\?t=/.test(m[0]); }
 const BOOK_CARD_TIP = '💡 In WhatsApp their link turns into a card on top of the message. Give it a second to appear, then send.';
 /** That card, as they'll see it, on top of "What they'll get". */
 function bookCardHtml(b) {
-  return '<div class="wacard"><img src="img/og-booked-' + bookCo(b).toLowerCase() + '.jpg" alt="" loading="lazy"><div class="wacard-t"><b>' + h(BOOK_CARD_TITLE) + '</b><span>' + h(bookCardDesc()) + '</span>' +
+  return '<div class="wacard"><img src="img/og-booked-' + (bookBA(b) ? 'ba' : bookCo(b).toLowerCase()) + '.jpg" alt="" loading="lazy"><div class="wacard-t"><b>' + h(BOOK_CARD_TITLE) + '</b><span>' + h(bookCardDesc(b)) + '</span>' +
     '<i>' + h(bookLink(b).replace(/^https?:\/\//, '').split('/')[0]) + '</i></div></div>';
 }
 /** Didn't come: their spot isn't gone, which day suits them? */
 function msgBookMissed(b) {
+  if (bookBA(b)) return msgBaMissed(b);
   return 'Hey ' + b.first_name + '! 👋\n\n' +
     'We missed you ' + (b.slot_date === S.me.today ? 'today' : 'on ' + DAYS_LONG[D(b.slot_date).getUTCDay()]) + ' 😕 Everything OK?\n\n' +
     'Your spot isn’t gone: let’s get you *rebooked* 📅\n' +
     'You can come in and *meet the team* *Monday to Friday at ' + fmt12(bookCfg().time) + '*.\n\n' +
     '👉 Which day suits you? Just reply here 💬\n\n' + bookSign(b);
+}
+// A BA's own bookings (Angad, 17 Dec 2026, through the Indeed session: "a simple reminder. Hey, here's the directions, Google Maps
+// link, and a reminder of the appointment to come in for 9:45"). The only name in them is the Indeed account they applied to; their
+// link goes first so WhatsApp's card is ours (no company on it), and the directions are by address. Wording for his OK.
+/** The first line says who it is (Angad, 17 Dec: "the candidates are not expecting a message from a normal number because everything is
+ *  from Indeed… so the person knows to expect the message"): it's what the phone's preview shows. */
+function baHi(b) { return 'Hey ' + b.first_name + '! 👋 It’s ' + bookSigner(b).split(' ')[0] + (bookBrand(b) ? ' from ' + bookBrand(b) : '') + '.\n\n'; }
+function msgBaConfirm(b) {
+  const link = bookLink(b);
+  return baHi(b) +
+    'You applied with us' + (b.source === 'Indeed' ? ' on Indeed' : '') + ', and you’re *booked in* for your interview 🎉\n' +
+    (link ? '👉 Confirm you’re coming: ' + link + '\n' : '') + '\n' +
+    '📅 *' + fmtOrd(b.slot_date) + '*\n' +
+    '⏰ Please come in for *' + ampm(bookArrive(b)) + '*\n' +
+    '⏱️ Approximately 60–90 minutes\n' +
+    '📍 ' + OFFICES.JUSS.address + '\n' +
+    '🗺️ Directions: ' + bookMaps(b) + '\n' +
+    '🚗 Parking right outside the main entrance\n' +
+    '🚆 By train? Exit Slough station from *platform 5*\n\n' +
+    '👔 *Dress code:* office wear / smart casual\n' +
+    '📄 *Documents:* none needed yet 🙌\n\n' +
+    (link ? '' : '👉 Reply *YES* to confirm you’re coming ✅\n\n') +
+    'Questions before then? Just message me here 💬\n\n' + bookSign(b);
+}
+function msgBaRemind(b) {
+  const n = bookDaysTo(b.slot_date), when = n === 0 ? 'today' : n === 1 ? 'tomorrow' : 'on ' + DAYS_LONG[D(b.slot_date).getUTCDay()];
+  const link = b.confirmed_at ? '' : bookLink(b);
+  return baHi(b) +
+    'A reminder of your interview ' + when + '.\n' +
+    (link ? '👉 Confirm you’re coming: ' + link + '\n' : '') + '\n' +
+    '📅 *' + fmtOrd(b.slot_date) + '*\n' +
+    '⏰ Please come in for *' + ampm(bookArrive(b)) + '*\n' +
+    '📍 ' + OFFICES.JUSS.address + '\n' +
+    '🗺️ Directions: ' + bookMaps(b) + '\n\n' +
+    (b.confirmed_at ? '✅ You’re confirmed. ' : link ? '' : '👉 Reply *YES* to confirm you’re coming ✅\n\n') + 'Anything changes, just message me here.\n\n' +
+    bookSign(b);
+}
+function msgBaMissed(b) {
+  const two = bookOpenDays(2);
+  return baHi(b) +
+    'We missed you at your interview ' + (b.slot_date === S.me.today ? 'today' : 'on ' + DAYS_LONG[D(b.slot_date).getUTCDay()]) + ' 😕 Everything OK?\n\n' +
+    'Your spot isn’t gone: let’s get you *rebooked* 📅\n' +
+    'You can come in on *' + fmtOrd(two[0]) + '* or *' + fmtOrd(two[1]) + '* at *' + ampm(bookArrive(b)) + '*.\n\n' +
+    '👉 Which suits you? Just reply here 💬\n\n' + bookSign(b);
 }
 const BOOK_MSG = { confirm: msgBookConfirm, remind: msgBookRemind, missed: msgBookMissed };
 const BOOK_SENT = { confirm: 'Confirmation', remind: 'Reminder', missed: 'Sorry we missed you' };
@@ -3734,7 +3804,7 @@ function viewBook(quiet) {
     '<div class="chips bkmode">' + [['day', 'Day'], ['week', 'Week']].map(m => '<button type="button" class="chip' + (p.mode === m[0] ? ' on' : '') + '" data-bkmode="' + m[0] + '">' + m[1] + '</button>').join('') + '</div>' +
     (d || S.bookings ? (p.mode === 'week' ? bookWeekHtml(p.we) : bookDayHtml(p.day)) : skeleton(3)) +
     '<p class="hint">⏳ Not confirmed yet turns ✅ Confirmed by itself when they tap CONFIRM in your message. Said yes on WhatsApp instead? Tap "Mark as confirmed". ' +
-      'Booked here = the confirmation, the 18:00 reminder the evening before, "didn\'t come" at ' + h(bookCfg().missed) + ', and check-in knows who booked them. ' +
+      'Booked here = the confirmation, the ' + h(own ? bookCfg().baRemind || '22:00' : '18:00') + ' reminder the ' + (own ? 'night' : 'evening') + ' before, "didn\'t come" at ' + h(bookCfg().missed) + ', and check-in knows who booked them. ' +
       (own ? 'Only you see the people you book here, and they\'re yours when they check in (whatever name they pick). ' :
       '🤖 Hyrre\'s come in at 08:45 and 15:45: Hyrre sends their confirmation and texts, and 📲 our reminder goes to them too, signed ' +
         h(bookSigner({ booked_by: bookCfg().hyrreBy || 'Megan Hyrre' })) + (bookCfg().hyrreSender && !bookCfg().hyrreManager ? ' from the office phone' : '') + ' ' +
@@ -3835,7 +3905,7 @@ function bookRow(b) {
     (bookHy(b) ? '<p class="hint bkhyact">' + bookHyAbsent() + '</p>' : '') : '';
   return '<div class="trow bkrow' + (b.status === 'came' ? ' arrived' : '') + '"><span class="av co-' + bookCo(b) + '">' + h(initials(bookName(b))) + '</span>' +
     '<div class="main" data-bk="' + h(b.id) + '"><div class="name">' + h(bookName(b)) + ' <span class="co ' + bookCo(b) + '">' + bookCo(b) + '</span></div>' +
-    '<div class="sub">booked by ' + h(bookBy(b)) + ' · ' + h(b.source) + (bookHy(b) ? ' · 🤖 Hyrre' : '') + '</div><div class="pills">' + bookPills(b, true) + '</div>' + act + '</div></div>';
+    '<div class="sub">booked by ' + h(bookBy(b)) + ' · ' + h(b.source) + (bookBA(b) && b.account ? ' · ' + h(b.account) : '') + (bookHy(b) ? ' · 🤖 Hyrre' : '') + '</div><div class="pills">' + bookPills(b, true) + '</div>' + act + '</div></div>';
 }
 function bindBookings(root) {
   const nb = root.querySelector('#bookNew'); if (nb) nb.onclick = () => bookForm({});
@@ -3889,24 +3959,35 @@ function bookSheetOpen(label, html) {
 /** 📅 Book a presentation (or change the day, or rebook someone who didn't come): 20 seconds at the end of the call. */
 function bookForm(pre, mode) {
   const cfg = bookCfg(), today = S.me.today, now = londonNow().slice(11, 16), days = [];
-  for (let d = today; days.length < 5; d = addDays(d, 1)) { const w = D(d).getUTCDay(); if (w > 0 && w < 6 && (d > today || now < cfg.time)) days.push(d); }
+  const ba = (mode === 'edit' || mode === 'rebook') ? bookBA(pre) : ownBook();  // a BA's own (17 Dec): the Indeed account, no closed days
+  for (let d = today; days.length < 5; d = addDays(d, 1)) { const w = D(d).getUTCDay(); if (w > 0 && w < 6 && (d > today || now < cfg.time) && !(ba && bookClosed(d))) days.push(d); }
   const sel = mode === 'edit' ? pre.slot_date : '', later = !!sel && days.indexOf(sel) < 0, hyRe = mode === 'rebook' && bookFromHyrre(pre);
   const ownSrc = mode === 'edit' && !!pre.source && cfg.sources.indexOf(pre.source) < 0;  // "Hirematic" (Megan's): not one of the chips, so it stays as it is
   const dayChip = d => '<button type="button" class="chip' + (d === sel ? ' on' : '') + '" data-day="' + d + '">' + DAYS[D(d).getUTCDay()] + ' ' + D(d).getUTCDate() + ' ' + MONTHS[D(d).getUTCMonth()] + '</button>';
+  // Which Indeed account they applied to: the ones this BA has booked from before, the last one picked already on (one tap)
+  const accts = (cfg.accounts || []).slice(), lastAc = (() => { try { return localStorage.getItem('lr_bkacct') || ''; } catch (e) { return ''; } })();
+  const curAc = mode === 'edit' || mode === 'rebook' ? pre.account || '' : accts.indexOf(lastAc) >= 0 ? lastAc : accts[0] || '';
+  if (curAc && accts.indexOf(curAc) < 0) accts.unshift(curAc);
+  const acctHtml = !ba ? '' : '<label class="q">Which Indeed account did they apply to?</label>' +
+    (accts.length ? chips('bkacct', accts.concat([['+', '＋ Another account'], ['-', 'Not from Indeed']]), curAc || (mode === 'edit' || mode === 'rebook' ? '-' : accts[0])) : '') +
+    '<input type="text" id="bkacctx" maxlength="60" autocomplete="off" autocapitalize="words" placeholder="Exactly as Indeed shows it, e.g. Skye Promotions"' + (accts.length ? ' hidden style="margin-top:8px"' : '') + '>' +
+    '<p class="hint" style="margin:6px 2px 0">Their messages and their page use only this name, never LINK or JUSS' + (accts.length ? '' : ' (not from Indeed? leave it blank: no name is used)') + '.</p>';
   const back = bookSheetOpen('Book a presentation',
     '<div class="sheet-h"><div><div class="label muted">' + (mode === 'edit' ? 'Change the day · ' + h(bookName(pre)) : mode === 'rebook' ? 'Rebook · they didn\'t come' : mode === 'web' ? 'From the website · ' + h(bookName(pre)) : 'After the call') + '</div><div class="display">📅 Book a presentation</div></div></div>' +
     '<div class="two"><div><label class="q" for="bkfn">First name <span class="req">*</span></label><input type="text" id="bkfn" autocomplete="off" autocapitalize="words" value="' + h(pre.first_name || '') + '"></div>' +
     '<div><label class="q" for="bksn">Surname</label><input type="text" id="bksn" autocomplete="off" autocapitalize="words" value="' + h(pre.last_name || '') + '"></div></div>' +
     '<label class="q" for="bkmob">Mobile <span class="req">*</span></label><input type="tel" id="bkmob" inputmode="tel" placeholder="07…" value="' + h(pre.mobile || '') + '">' +
-    '<label class="q">Which day? <span class="muted">All at ' + h(fmt12(cfg.time)) + '</span></label><div class="chips" id="bkdays">' + days.map(dayChip).join('') +
+    '<label class="q">Which day? <span class="muted">' + (ba ? 'They\'re asked to come in for ' + h(ampm(cfg.baTime || '09:45')) : 'All at ' + h(fmt12(cfg.time))) + '</span></label><div class="chips" id="bkdays">' + days.map(dayChip).join('') +
       '<button type="button" class="chip' + (later ? ' on' : '') + '" id="bklater">Later date…</button></div>' +
     '<input type="date" id="bkdate" min="' + today + '" value="' + h(later ? sel : '') + '"' + (later ? '' : ' hidden') + ' style="margin-top:8px">' +
-    (hyRe || ownSrc ? '' : '<label class="q">Where did they apply?</label>' + chips('bksrc', cfg.sources, pre.source || cfg.sources[0])) +
+    // A BA's: the one question is which Indeed account (picked = "Indeed", "Not from Indeed" = "Other"), not the office's list
+    (hyRe || ownSrc || ba ? '' : '<label class="q">Where did they apply?</label>' + chips('bksrc', cfg.sources, pre.source || cfg.sources[0])) + acctHtml +
     '<label class="q" for="bknotes">Notes for the presenter <span class="muted">(optional)</span></label><textarea id="bknotes" class="short" maxlength="300" placeholder="e.g. driving in, has done sales before">' + h(pre.notes || '') + '</textarea>' +
     '<div class="help" style="margin-top:8px">' + (hyRe ? '🤖 Still ' + h(pre.booked_by === cfg.hyrreBy ? 'Megan' : String(pre.booked_by).split(' ')[0]) + '\'s (from Hyrre · ' + h(pre.source) + '), booked for <b>' + h(cfg.co) + ' Marketing</b>, signed ' +
       h(bookSigner(Object.assign({}, pre, { hyrre_id: '' }))) + '. Ours from now on: confirm, remind and change it here.'
-      : 'Booked for <b>' + h(pre.company ? bookCo(pre) : ownBook() ? coOf(S.me.user.company) || cfg.co : cfg.co) + ' Marketing</b>, signed by you (' + h(S.me.user.name) + ')' +
-        (ownBook() ? '. When they check in they\'re yours.' : '.')) + '</div>' +
+      : ba ? 'Signed by you (' + h(S.me.user.name.split(' ')[0]) + '). They\'re asked to come in for <b>' + h(ampm(cfg.baTime || '09:45')) + '</b>, and your reminder alert comes at ' +
+        h(cfg.baRemind || '22:00') + ' the night before. When they check in they\'re yours.'
+      : 'Booked for <b>' + h(pre.company ? bookCo(pre) : cfg.co) + ' Marketing</b>, signed by you (' + h(S.me.user.name) + ').') + '</div>' +
     '<div id="bkerr"></div><button class="btn block" id="bksave" style="margin-top:12px">' + (mode === 'edit' ? 'Save the new day →' : 'Next: send the confirmation →') + '</button>' +
     '<button class="btn ghost block" id="bkdone" style="margin-top:8px">Cancel</button>');
   const box = back.querySelector('.sheet'), di = box.querySelector('#bkdate');
@@ -3917,10 +3998,14 @@ function bookForm(pre, mode) {
   box.querySelector('#bklater').onclick = e => { pick(e.currentTarget); di.hidden = false; day = di.value; di.focus(); };
   di.onchange = () => { day = di.value; };
   if (!pre.first_name) setTimeout(() => box.querySelector('#bkfn').focus(), 350);
+  const acx = box.querySelector('#bkacctx'), acg = box.querySelector('.chips[data-name="bkacct"]');
+  if (acg && acx) acg.addEventListener('click', () => { const on = chipVal(box, 'bkacct') === '+'; acx.hidden = !on; if (on) acx.focus(); });
+  const account = () => !acx ? undefined : !acg || chipVal(box, 'bkacct') === '+' ? acx.value.trim() : chipVal(box, 'bkacct') === '-' ? '' : chipVal(box, 'bkacct');
   box.querySelector('#bksave').onclick = () => {
     const err = box.querySelector('#bkerr'), val = id => box.querySelector(id).value;
     const f = { id: mode === 'edit' ? pre.id : '', rebook_of: mode === 'rebook' ? pre.id : '', first_name: val('#bkfn'), last_name: val('#bksn'), mobile: val('#bkmob'),
-      slot_date: day, source: hyRe || ownSrc ? pre.source : chipVal(box, 'bksrc'), notes: val('#bknotes'), applicant_id: pre.applicant_id || '' };
+      slot_date: day, source: ba ? (account() ? 'Indeed' : 'Other') : hyRe || ownSrc ? pre.source : chipVal(box, 'bksrc'), notes: val('#bknotes'), applicant_id: pre.applicant_id || '', account: account() };
+    if (acg && chipVal(box, 'bkacct') === '+' && !f.account) return showErr(err, 'Type the Indeed account\'s name, or pick one.');
     if (!f.first_name.trim()) return showErr(err, 'Add their first name.');
     if (!ukMobile(f.mobile)) return showErr(err, 'Add a valid UK mobile (07…).');
     if (!f.slot_date) return showErr(err, 'Pick the day of their presentation.');
@@ -3930,6 +4015,7 @@ function bookForm(pre, mode) {
     const btn = box.querySelector('#bksave'); busy(btn, true, 'Booking…');
     call('saveBooking', { booking: f }).then(b => {
       bookUpsert(b);
+      if (f.account) { try { localStorage.setItem('lr_bkacct', f.account); } catch (e) {} if ((cfg.accounts || []).indexOf(f.account) < 0) cfg.accounts = [f.account].concat(cfg.accounts || []); }
       if (mode === 'rebook') bookUpsert(Object.assign({}, pre, { status: 'no_show' }));
       if (pre.applicant_id) webDrop(pre.applicant_id);  // booked: off the website applicants' card
       bookSendSheet(b, 'confirm');
@@ -3941,7 +4027,7 @@ function bookSendSheet(b, kind) {
   const msg = BOOK_MSG[kind](b), sms = !!b.no_whatsapp;
   const link = (via, inner, cls) => '<a class="' + (cls || '') + '" data-bks="' + h(b.id) + '" data-kind="' + kind + '" data-via="' + via + '" href="' + h(via === 'sms' ? smsUrl(b.mobile, msg) : waUrl(b.mobile, msg)) + '" target="_blank" rel="noopener">' + inner + '</a>';
   const back = bookSheetOpen(BOOK_SENT[kind],
-    (kind === 'confirm' ? '<div class="flag green" style="margin-bottom:10px">✅ ' + h(bookName(b)) + ' is booked · ' + h(fmtOrd(b.slot_date)) + ', ' + h(fmt12(b.slot_time || bookCfg().time)) + '</div>' : '') +
+    (kind === 'confirm' ? '<div class="flag green" style="margin-bottom:10px">✅ ' + h(bookName(b)) + ' is booked · ' + h(fmtOrd(b.slot_date)) + ', ' + h(fmt12(bookArrive(b))) + '</div>' : '') +
     '<div class="sheet-h"><div><div class="label muted">' + h(bookName(b)) + ' · ' + h(b.mobile) + '</div><div class="display">' + { confirm: 'Send the confirmation', remind: 'Send the reminder', missed: 'Sorry we missed you' }[kind] + '</div></div></div>' +
     // The two ways to send first, then what they'll get: on a phone the buttons are on screen without scrolling (Angad, 23 Oct)
     '<div class="bksend2">' + (sms ? link('sms', '📱 Text', 'btn sms') + link('whatsapp', '💬 WhatsApp', 'btn wa') : link('whatsapp', '💬 WhatsApp', 'btn wa') + link('sms', '📱 Text', 'btn sms')) + '</div>' + deskPasteNote() +

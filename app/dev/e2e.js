@@ -693,10 +693,13 @@ async function fillEval(p) {
       /<meta name="robots" content="noindex, nofollow">/.test(bookedPages[f]) && /data-mode="booked"/.test(bookedPages[f])) && hosts.length > 0,
     'a booking\'s link in WhatsApp: "You\'re booked in · ' + cardDesc + '" with its card picture (JUSS, and LINK for …/bl/), in the page as served; noindex, no og:url');
   const vj = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'vercel.json'), 'utf8'));
-  ok(JSON.stringify(vj.rewrites) === '[{"source":"/b/:code","destination":"/b.html"},{"source":"/bl/:code","destination":"/bl.html"}]' && /<base href="\/">/.test(bookedPages['b.html']) &&
-    /<base href="\/">/.test(bookedPages['bl.html']) && !/<base /.test(bookedPages['booked.html']) && /\/bl\?\\\/\(\[a-z0-9\]\{6,12\}\)/.test(bookedPages['b.html']) &&
-    ['og-booked-juss.jpg', 'og-booked-link.jpg'].every(f => { const n = fs.statSync(path.join(__dirname, '..', '..', 'join', 'img', f)).size; return n > 10000 && n < 300000; }),
-    'the short link: vercel.json sends /b/<code> to b.html and /bl/<code> to bl.html, which load from the app\'s root and read the code from the address; the card pictures are built, under 300 KB');
+  // …and a BA's own booking (17 Dec 2026): /i/<code> → i.html, a card with no company and no hosts on it
+  const iHtml = await (await fetch(APP + 'i.html')).text();
+  ok(JSON.stringify(vj.rewrites) === '[{"source":"/b/:code","destination":"/b.html"},{"source":"/bl/:code","destination":"/bl.html"},{"source":"/i/:code","destination":"/i.html"}]' && /<base href="\/">/.test(bookedPages['b.html']) &&
+    /<base href="\/">/.test(bookedPages['bl.html']) && /<base href="\/">/.test(iHtml) && !/<base /.test(bookedPages['booked.html']) && /\(\?:bl\?\|i\)\\\/\(\[a-z0-9\]\{6,12\}\)/.test(bookedPages['b.html']) &&
+    metaOf(iHtml, 'og:image') === PUBLIC + 'img/og-booked-ba.jpg' && metaOf(iHtml, 'og:description') === 'Tap to confirm you\'re coming.' && !/JUSS|LINK|Rubal|Jess/.test(iHtml.split('<body')[0]) &&
+    ['og-booked-juss.jpg', 'og-booked-link.jpg', 'og-booked-ba.jpg'].every(f => { const n = fs.statSync(path.join(__dirname, '..', '..', 'join', 'img', f)).size; return n > 10000 && n < 300000; }),
+    'the short link: vercel.json sends /b/<code> to b.html, /bl/<code> to bl.html and a BA\'s /i/<code> to i.html (no company or host in its head or card), which load from the app\'s root and read the code from the address; the card pictures are built, under 300 KB');
   const appHtml = await (await fetch(APP + 'index.html')).text();
   ok(appHtml.includes('og:title" content="Juss & Link Recruitment App"') && appHtml.includes('img/og-app.jpg') && appHtml.includes('apple-mobile-web-app-title" content="Juss & Link Recruitment App"'),
     'sharing the app link shows "Juss & Link Recruitment App" + logo card; same name when added to the home screen');

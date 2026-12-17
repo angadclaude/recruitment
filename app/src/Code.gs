@@ -54,6 +54,12 @@ const CONFIG = {
   BOOK_TIME: '10:00',             // presentations: Mon–Fri at 10:00
   BOOK_REMIND_TIME: '18:00',      // the evening before (Sunday for Monday's): whoever booked them gets "N to remind for tomorrow"
   BOOK_MISSED_TIME: '10:30',      // on the day: anyone booked who hasn't checked in by now "didn't come" (and their booker is told)
+  // A BA's own bookings (bookers and presenters, Angad 17 Dec 2026): "Their last confirmation message should go at 10 p.m. the night
+  // before", and their people are asked to come in for 9:45 (the presentation is still 10:00, "didn't come" still 10:30)
+  BA_REMIND_TIME: '22:00',
+  BA_ARRIVE_TIME: '09:45',
+  // Weekdays the office is shut: a BA can't book them, and their "sorry we missed you" offers the next open days
+  CLOSED_DAYS: ['2026-12-24', '2026-12-25', '2026-12-28', '2026-12-31', '2027-01-01'],
   BOOK_LENGTH_MIN: 90,            // "done by 11:30" in the reminder: the slot time plus this (the long end of "approximately 60–90 minutes")
   // Who hosts the presentation, by first name (Angad, 12 Nov): "Rubal or Jess will be hosting and expecting you" in the reminder,
   // and "…will have your name ready at the door" on the link's preview card (app/build.js reads this line for the card)
@@ -210,7 +216,8 @@ const SHEETS = {
     'confirm_token',  // their "You're booked in" page (booked.html?t=…) with the CONFIRM button
     'hyrre_id', 'hyrre_at',  // booked in Hyrre (its application id) and when the morning pull last saw it there
     'short_code',  // their page's short link (…/b/<code>): 8 random letters and numbers, nothing about them in it
-    'welcome_at', 'welcome_by', 'welcome_via'],  // unused since 30 Nov 2026: Megan's same-day welcome, taken out (Angad: "not needed… I just need the reminders for the next day")
+    'welcome_at', 'welcome_by', 'welcome_via',  // unused since 30 Nov 2026: Megan's same-day welcome, taken out (Angad: "not needed… I just need the reminders for the next day")
+    'ba', 'account'],  // booked by a BA, a booker or presenter, for themselves (17 Dec 2026), and the Indeed account they applied to (their messages and page use its name)
   History: ['attended_date', 'full_name', 'mobile', 'email', 'booker_raw', 'presenter_raw'],
   Codes: ['email', 'code_hash', 'expires', 'attempts'],
   Sessions: ['token', 'user_id', 'expires'],
@@ -1217,7 +1224,9 @@ function me(req, u) {
     badges: canBadge(u),  // Day 1 → 🪪 Badges: the badge team only (Jess, Rubal, Renzy)
     book: { time: CONFIG.BOOK_TIME, co: CONFIG.BOOK_CO, missed: CONFIG.BOOK_MISSED_TIME, sources: BOOK_SOURCES,
       hosts: CONFIG.BOOK_HOSTS, lengthMin: CONFIG.BOOK_LENGTH_MIN,  // "Rubal or Jess will be hosting…", "done by 11:30"
-      webWhy: WEB_WHY, webDays: CONFIG.WEB.CARD_DAYS,  // website applicants: the reasons for "Not going ahead", and how long they stay on the card
+      webWhy: WEB_WHY, webDays: CONFIG.WEB.CARD_DAYS,
+      baTime: CONFIG.BA_ARRIVE_TIME, baRemind: CONFIG.BA_REMIND_TIME, closed: CONFIG.CLOSED_DAYS || [],  // a BA's own (17 Dec)
+      accounts: ownBook(u) ? baAccounts(u) : [],  // the Indeed accounts they've booked from, newest first (one tap next time)  // website applicants: the reasons for "Not going ahead", and how long they stay on the card
       hyrre: canBook(u) ? hyrreInfo() : null, hyrreBy: CONFIG.HYRRE.BOOKER,  // the last pull from Hyrre (Book Appts)
       hyrreManager: isHyrreManager(u),  // has the office phone: the only one who sends Megan's (Renzy since 3 Dec)
       hyrreSender: (hyrreSender() || {}).name || '',  // set: only that person sends Megan's (the office phone); everyone else sees who does
@@ -2803,6 +2812,7 @@ function keepWarm() {
   try { maybeAcademyBriefing(); } catch (e) { console.error(e); }
   try { maybeDay1Reminder(); } catch (e) { console.error(e); }
   try { maybeBookingReminders(); } catch (e) { console.error(e); }
+  try { maybeBaReminders(); } catch (e) { console.error(e); }
   try { maybeMissedBookings(); } catch (e) { console.error(e); }
   try { maybeHyrreLate(); } catch (e) { console.error(e); }
   try { webAlerts(); } catch (e) { console.error(e); }  // website applicants: the 08:00 overnight alert, and the one "nobody's called yet"
@@ -3279,7 +3289,9 @@ function bookingByToken(t) {
 function bookingInfo(req) {
   const b = bookingByToken(req.t), u = userById(b.booked_by_id);
   return { first_name: b.first_name, slot_date: b.slot_date, slot_time: b.slot_time || CONFIG.BOOK_TIME, company: b.company || CONFIG.BOOK_CO,
-    confirmed_at: b.confirmed_at, came: b.status === 'came', over: b.status === 'booked' && bookingOver(b), booker: u ? u.name.split(' ')[0] : '', today: todayStr() };
+    confirmed_at: b.confirmed_at, came: b.status === 'came', over: b.status === 'booked' && bookingOver(b), booker: u ? u.name.split(' ')[0] : '', today: todayStr(),
+    // A BA's (17 Dec): the Indeed account they applied to is the only name on the page, and they come in at 9:45
+    ba: truthy(b.ba), account: truthy(b.ba) ? b.account || '' : '', arrive: truthy(b.ba) ? CONFIG.BA_ARRIVE_TIME : '' };
 }
 /** They tapped 🔒 Confirm I'm coming: confirmed in the app, and whoever booked them hears about it (once). */
 function confirmBooking(req) {
@@ -3313,6 +3325,7 @@ function saveBooking(req, u) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < today) throw new Error('Pick the day of their presentation.');
   if (weekday(day) === 0 || weekday(day) === 6) throw new Error('Presentations are Monday to Friday.');
   if (day > addDays(today, 60)) throw new Error('That\'s more than 2 months away.');
+  if (!canBook(u) && officeClosed(day)) throw new Error('The office is closed on ' + longDate(day) + '. Pick another day.');
   const source = BOOK_SOURCES.indexOf(f.source) >= 0 ? f.source : BOOK_SOURCES[0];
   const notes = String(f.notes || '').trim().slice(0, 300);
   return withLock(() => {
@@ -3324,6 +3337,7 @@ function saveBooking(req, u) {
       const moved = b.slot_date !== day;
       // Where they applied stays unless one is picked (Megan's rebooks are "Hirematic", which isn't one of the chips)
       Object.assign(b, { first_name: first, last_name: last, mobile: mobile, source: BOOK_SOURCES.indexOf(f.source) >= 0 ? f.source : b.source || source, notes: notes, slot_date: day, updated_at: nowStr() });
+      if (truthy(b.ba) && f.account !== undefined) b.account = baAccount(f.account);  // a BA's: which Indeed account they applied to
       if (moved) ['confirm_at', 'confirm_by', 'confirm_via', 'confirmed_at', 'confirmed_by', 'remind_at', 'remind_by', 'remind_via', 'missed_at', 'missed_by', 'missed_via'].forEach(k => { b[k] = ''; });
       writeRow('Bookings', b);
       log(u, moved ? 'booking_moved' : 'booking_edited', '', first + ' ' + last + ' → ' + day);
@@ -3347,8 +3361,10 @@ function saveBooking(req, u) {
     const cr = hy ? null : bookCredit(u, web ? WEB_SOURCE : source);  // the Indeed sessions' bookings from Angad's login are Jess's (16 Dec)
     const b = appendRow('Bookings', {
       id: uid(), created_at: nowStr(), booked_by_id: hy ? old.booked_by_id : cr.id, booked_by: hy ? old.booked_by : cr.name, first_name: first, last_name: last, mobile: mobile,
-      source: hy ? old.source : web ? WEB_SOURCE : source, notes: notes, slot_date: day, slot_time: CONFIG.BOOK_TIME, company: bookCompany(hy ? null : old, source, notes, own ? u.company : ''), status: 'booked', confirm_token: token().slice(0, 24),
+      source: hy ? old.source : web ? WEB_SOURCE : source, notes: notes, slot_date: day, slot_time: CONFIG.BOOK_TIME, company: own ? (old && old.company) || (u.company === 'LINK' || u.company === 'JUSS' ? u.company : CONFIG.BOOK_CO) : bookCompany(hy ? null : old, source, notes), status: 'booked', confirm_token: token().slice(0, 24),
       rebook_of: old ? old.id : '', no_whatsapp: old ? old.no_whatsapp : '', updated_at: nowStr(), short_code: bookCode(bookCodes(readTable('Bookings'))),
+      // A BA's own (17 Dec): marked, so their messages, page, 22:00 alert and 9:45 follow; a rebook keeps the account they applied to
+      ba: own ? 'TRUE' : '', account: own ? baAccount(f.account) || (old ? old.account || '' : '') : '',
     });
     if (ap) { Object.assign(ap, { status: 'booked', booking_id: b.id, closed_at: '', closed_by: '', closed_why: '', updated_at: nowStr() }); writeRow('Applicants', ap); }
     log(u, old ? 'booking_rebooked' : 'booking', '', first + ' ' + last + ' → ' + day + (web ? ' (from the website)' : '') + (cr && cr.id !== u.id ? ' (credited to ' + cr.name + ')' : ''));
@@ -3358,11 +3374,11 @@ function saveBooking(req, u) {
 /** Whose applicant a new booking is, so which company every message to them is from. JUSS's, except someone who applied to Link
  *  Marketing's own Indeed ad (Angad, 16 Dec 2026, on Link's Indeed account: Jess sends theirs "from the app from Link marketing"):
  *  booked as "Indeed" with the note "Indeed · Link … job". Only that note, so "sent her the link" in someone's notes doesn't count.
- *  A rebook stays with the company it was booked for. co: a booker or presenter booking their own (17 Dec): their company, so a LINK
- *  booker's candidate still joins LINK (a check-in takes the booking's company). */
-function bookCompany(old, source, notes, co) {
+ *  A rebook stays with the company it was booked for. A BA's own booking (17 Dec) is always in the BA's company instead (saveBooking),
+ *  so a LINK booker's candidate still joins LINK (a check-in takes the booking's company), and their Maps pin is LINK's. */
+function bookCompany(old, source, notes) {
   if (old && old.company) return old.company;
-  return source === 'Indeed' && /^\s*indeed\s*[·\-–:]\s*link\b/i.test(notes) ? 'LINK' : co === 'LINK' || co === 'JUSS' ? co : CONFIG.BOOK_CO;
+  return source === 'Indeed' && /^\s*indeed\s*[·\-–:]\s*link\b/i.test(notes) ? 'LINK' : CONFIG.BOOK_CO;
 }
 /** Once (Angad, 16 Dec 2026): the ones from Link's own Indeed ad booked before bookCompany went live were saved as JUSS's. They become
  *  LINK's, and so does anyone who has checked in from one. Never before 16 Dec, so the test runs' days aren't touched. */
@@ -3386,6 +3402,16 @@ function bookCredit(u, source) {
   const r = (CONFIG.BOOK_CREDIT || []).filter(x => namedAs(u, x.by) && normName(x.source) === normName(source) && !(x.since && todayStr() < x.since))[0];
   return (r && usersAll().filter(x => truthy(x.active) && namedAs(x, r.to))[0]) || u;
 }
+/** The Indeed account a BA's candidate applied to, as Indeed shows it ("Skye Promotions"): one line, 60 characters. */
+function baAccount(s) { return String(s || '').replace(/[\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60); }
+/** The Indeed accounts a BA has booked from, newest first (their form offers them as one tap). */
+function baAccounts(u) {
+  const seen = {}, out = [];
+  readTable('Bookings').filter(b => b.booked_by_id === u.id && b.account).reverse().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))  // newest saved first, also within a minute
+    .forEach(b => { const k = b.account.toLowerCase(); if (!seen[k] && out.length < 8) { seen[k] = 1; out.push(b.account); } });
+  return out;
+}
+function officeClosed(day) { return (CONFIG.CLOSED_DAYS || []).indexOf(day) >= 0; }
 /** act: sent (kind confirm · remind · missed, via whatsapp · sms) · yes (they replied YES) · cancel. */
 function bookingAction(req, u) {
   if (!bookAny(u)) throw new Error('Only the booking team can do that.');
@@ -3417,8 +3443,19 @@ function maybeBookingReminders() {
   if (!claim('BOOK_REMINDED', today)) return;  // claimed (and saved) before anything goes out
   const tomorrow = addDays(today, 1);
   // Hyrre's too (Angad, 30 Oct): the ones the pulls have brought in so far
-  const rows = readTable('Bookings').filter(b => b.status === 'booked' && b.slot_date === tomorrow && String(b.remind_at).slice(0, 10) !== today);
+  // A BA's own bookings have their own alert at 22:00 (maybeBaReminders)
+  const rows = readTable('Bookings').filter(b => b.status === 'booked' && b.slot_date === tomorrow && String(b.remind_at).slice(0, 10) !== today && !truthy(b.ba));
   remindAlerts(rows, 'tomorrow', tomorrow);
+}
+/** BA_REMIND_TIME (22:00) the night before, Sunday for Monday's: a BA (a booker or presenter booking their own) gets "📲 N to remind for
+ *  tomorrow" for theirs (Angad, 17 Dec 2026: "Their last confirmation message should go at 10 p.m. the night before. Put that as a rule").
+ *  Anyone booked that evening is in it; anyone already reminded today isn't. The office's 18:00 alert is unchanged. */
+function maybeBaReminders() {
+  const now = nowStr(), today = now.slice(0, 10), hm = now.slice(11, 16);
+  if (hm < CONFIG.BA_REMIND_TIME) return;
+  if (!claim('BOOK_BA_REMINDED', today)) return;  // claimed (and saved) before anything goes out
+  const tomorrow = addDays(today, 1);
+  remindAlerts(readTable('Bookings').filter(b => b.status === 'booked' && b.slot_date === tomorrow && String(b.remind_at).slice(0, 10) !== today && truthy(b.ba)), 'tomorrow', tomorrow);
 }
 /** "📲 N to remind for tomorrow" to whoever booked them, signed by them. Megan's go to Rubal and Jess (notify), signed Megan. */
 function remindAlerts(rows, when, day) {

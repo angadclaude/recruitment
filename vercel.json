@@ -6,7 +6,8 @@
   "regions": ["lhr1"],
   "rewrites": [
     { "source": "/b/:code", "destination": "/b.html" },
-    { "source": "/bl/:code", "destination": "/bl.html" }
+    { "source": "/bl/:code", "destination": "/bl.html" },
+    { "source": "/i/:code", "destination": "/i.html" }
   ],
   "fluid": false,
   "functions": {
