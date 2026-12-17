@@ -1614,6 +1614,24 @@ function officeToJess() {
     p.setProperty('OFFICE_TO_JESS', nowStr() + ' · ' + n + ' check-ins');
   });
 }
+/** Once (Angad, 17 Dec 2026: "my bad… can you turn it back to what it was?"): pointed at the wrong day by me ("Tue 16 Dec": the 16th
+ *  was the Wednesday), he re-rated someone from Tuesday who was already rated, at 12:27. Their rating goes back to what it was (Red, no
+ *  stars), only if it's still exactly as that tap left it: changed by hand since, it's left alone. */
+function ratingPutBack() {
+  if (todayStr() < '2026-12-17') return;
+  const p = PropertiesService.getScriptProperties();
+  if (p.getProperty('RATING_PUT_BACK')) return;
+  withLock(() => {
+    if (p.getProperty('RATING_PUT_BACK')) return;
+    const r = rowOfId('Candidates', '5109a973543e'), c = r ? readRow('Candidates', r) : null;
+    const asLeft = !!c && c.rag === 'A' && String(c.stars) === '4' && String(c.notes_at).slice(0, 16) === '2026-12-17 12:27';
+    if (asLeft) {
+      c.rag = 'R'; c.stars = ''; writeRow('Candidates', c);
+      log({ name: 'App' }, 'notes', c.id, 'R (put back: changed by mistake at 12:27 on 17 Dec)');
+    }
+    p.setProperty('RATING_PUT_BACK', nowStr() + ' · ' + (asLeft ? 'put back' : c ? 'left as it is' : 'not found'));
+  });
+}
 /** A check-in that came from a booking a CONFIG.BOOK_CREDIT rule credits to someone (the Indeed sessions' → Jess): { rule, to }, else null.
  *  Not Hyrre's, and only while the booking is still that person's. */
 function creditHeld(c) {
@@ -2907,6 +2925,7 @@ function keepWarm() {
   try { indeedToJess(); } catch (e) { console.error(e); }  // once, from 16 Dec 2026
   try { indeedBackToJess(); } catch (e) { console.error(e); }  // once, from 17 Dec 2026
   try { officeToJess(); } catch (e) { console.error(e); }  // once, from 17 Dec 2026
+  try { ratingPutBack(); } catch (e) { console.error(e); }  // once, from 17 Dec 2026
   try { linkIndeedCompany(); } catch (e) { console.error(e); }  // once, from 16 Dec 2026
   try { maybeAvailReminder(); } catch (e) { console.error(e); }
   try { maybeDay1Results(); } catch (e) { console.error(e); }
