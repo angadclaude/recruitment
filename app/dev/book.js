@@ -711,7 +711,8 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
 
   console.log('a booker\'s and a presenter\'s own Book Appts (Angad, 17 Dec)');
   // A BA's messages, page and card name neither company and no host: only their Indeed account (Google Maps' pin is the one exception)
-  const noCo = t => !/JUSS|LINK|Link Marketing|Juss Marketing|Rubal|Jess|Renzy/i.test(String(t).replace(/https:\/\/maps\.app\.goo\.gl\/\S+/g, ''));
+  // (the company names in capitals or as names; the ordinary word "link", as in "This link has expired", is fine)
+  const noCo = t => !/JUSS|LINK|\bJuss\b|\bLink\b|Rubal|Jess|Renzy/.test(String(t).replace(/https:\/\/maps\.app\.goo\.gl\/\S+/g, ''));
   await setTime('2026-11-06T13:00:00+00:00');  // Friday 6 Nov
   await mk('Hasini Perera', 'hasini@example.com', 'JUSS', ['booker', 'presenter']);
   const hasini = await loginApi('hasini@example.com');
@@ -952,11 +953,13 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
     ire.booked_by === 'Fiza Iqbal' && ire.ba === 'TRUE' && ire.account === 'Skye Promotions' && ire.company === 'LINK' && ire2.slot_date === '2026-11-12' && ire2.account === 'Skye Promotions',
     'Hasini rebooks Kofi for Wednesday: still hers, the missed one stays a no-show; Ivy rebooked by Jess is still Fiza\'s, with her account (Skye Promotions), and Fiza can move her');
   // Other names go to the public check-in page: never an email address (one already stored isn't sent; a new one isn't kept)
-  await post('/dev/eval', { js: `(() => { const u = usersAll().filter(x => x.name === 'Hasini Perera')[0]; u.aliases = 'Northgate Promotions | someone.private@example.com'; writeRow('Users', u); delete MEMO.Users; return 1; })()` });
+  await post('/dev/eval', { js: `(() => { const u = readTable('Users').filter(x => x.name === 'Hasini Perera')[0]; u.aliases = 'Northgate Promotions | someone.private@example.com'; writeRow('Users', u);
+    PropertiesService.getScriptProperties().setProperty('USERS_VER', String(Date.now())); delete MEMO._users; delete MEMO._usersVer; delete MEMO.Users; return 1; })()` });
   const pcH = (await api('', 'publicConfig', {})).bookers.find(b => b.name === 'Hasini Perera');
   const hu = (await api(angad, 'listUsers')).users.find(x => x.name === 'Hasini Perera');
-  const saved = await api(angad, 'saveUser', { user: Object.assign({}, hu, { aliases: ['Northgate Promotions', 'another.one@example.com'] }) });
-  ok(JSON.stringify(pcH.aliases) === '["Northgate Promotions"]' && !/@/.test(JSON.stringify(saved.aliases || saved.user && saved.user.aliases || (await api(angad, 'listUsers')).users.find(x => x.name === 'Hasini Perera').aliases)),
+  await api(angad, 'saveUser', { user: Object.assign({}, hu, { aliases: ['Northgate Promotions', 'another.one@example.com'] }) });
+  const hu2 = (await api(angad, 'listUsers')).users.find(x => x.name === 'Hasini Perera');
+  ok(JSON.stringify(pcH.aliases) === '["Northgate Promotions"]' && /someone\.private@/.test(JSON.stringify(hu.aliases)) && JSON.stringify(hu2.aliases) === '["Northgate Promotions"]',
     'someone\'s other names with an email address among them: the check-in page is sent "Northgate Promotions" only, and an address typed in as a name isn\'t kept');
   // Friday's roundup: a BA's own bookings for the week; the admins' show-up card keeps the office's numbers and has a table for the BAs
   p0 = (await getJson('/dev/pushes')).length;
