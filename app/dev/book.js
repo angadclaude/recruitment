@@ -78,7 +78,7 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
     sam.booked_by === 'Jess Grace' && sam.slot_time === '10:00' && !sam._row, 'Jess books Sam Carter for Tue 27 Oct (name tidied, mobile cleaned, JUSS, 10:00)');
   // Bookers and presenters book their own since 17 Dec (their section is further down); an admin who isn't on the booking team doesn't
   const se = await refused(satpal, 'saveBooking', { booking: { first_name: 'X', mobile: '07700900999', slot_date: '2026-10-27' } });
-  ok(se === 'Presentations are booked by Angad, Jess or Rubal.', 'Satpal (an admin, not on the booking team) can\'t book: "' + se + '"');
+  ok(se === 'Presentations are booked by Angad, Jess or Rubal.', 'Satpal (an admin, not on the booking team: he looks, below) can\'t book: "' + se + '"');
   ok(/^Already booked for Tuesday 27th October \(by Jess\)/.test(await refused(rubal, 'saveBooking', { booking: { first_name: 'Sam', mobile: '+44 7700 900123', slot_date: '2026-10-28' } })),
     'the same mobile can\'t be booked twice (+44 counts as 07): "Already booked for Tuesday 27th October (by Jess)…"');
   ok(await refused(jess, 'saveBooking', { booking: { first_name: 'A', mobile: '07700900111', slot_date: '2026-10-31' } }) === 'Presentations are Monday to Friday.' &&
@@ -89,8 +89,24 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   const ollie = await api(angad, 'saveBooking', { booking: { first_name: 'Ollie', last_name: 'Grant', mobile: '07700900124', slot_date: '2026-10-27', source: 'Indeed' } });
   const ruby = await api(jess, 'saveBooking', { booking: { first_name: 'Ruby', last_name: 'Khan', mobile: '07700900125', slot_date: '2026-10-27', source: 'Referral' } });
   const jb = await api(jess, 'bundle', {}), fb = await api(fiza, 'bundle', {});
-  ok(jb.bookings.length === 3 && jb.bookings.every(b => !b._row) && fb.bookings.length === 0 && (await api(satpal, 'bundle', {})).bookings === undefined,
-    'the week\'s bundle carries everyone\'s bookings for the booking team; Fiza (a booker) gets only her own (none yet); Satpal none');
+  ok(jb.bookings.length === 3 && jb.bookings.every(b => !b._row) && fb.bookings.length === 0,
+    'the week\'s bundle carries everyone\'s bookings for the booking team; Fiza (a booker) gets only her own (none yet)');
+  // Angad, 17 Dec 2026: "Angad, Rubal, Jess, and Satpal, these 4 people should be able to see Hyrre and Indeed appointments status on their
+  // logins. Just put that as a rule." Three are on the booking team. Satpal isn't: he's sent what they're sent, to look at, and can't change it
+  const satBun = await api(satpal, 'bundle', {}), meS0 = await api(satpal, 'me'), meJ0 = await api(jess, 'me'), meF0 = await api(fiza, 'me');
+  ok(meS0.bookView === true && !meJ0.bookView && !meF0.bookView && !meS0.bookOwn && !meS0.bookTeam.some(t => t.name === 'Satpal Oshan') &&
+    JSON.stringify(satBun.bookings.map(b => b.id).sort()) === JSON.stringify(jb.bookings.map(b => b.id).sort()) && 'hyrre' in satBun && satBun.applicants === undefined &&
+    (await api(satpal, 'bookingList', {})).items.length === 3,
+    'the rule: Satpal (an admin named to look, not on the booking team) is sent the same 3 bookings as Jess and Hyrre\'s last pull; not the website applicants');
+  const sNo = [await refused(satpal, 'bookingAction', { id: sam.id, act: 'yes' }), await refused(satpal, 'bookingAction', { id: sam.id, act: 'cancel' }),
+    await refused(satpal, 'bookingAction', { id: sam.id, act: 'sent', kind: 'confirm', via: 'whatsapp' }), await refused(satpal, 'saveBooking', { booking: Object.assign({}, sam, { slot_date: '2026-10-28' }) })];
+  const samNow = (await api(jess, 'bookingList', {})).items.find(b => b.id === sam.id);
+  ok(sNo.slice(0, 3).every(m => m === 'Only the booking team can do that.') && sNo[3] === 'Presentations are booked by Angad, Jess or Rubal.' &&
+    samNow.status === 'booked' && samNow.slot_date === '2026-10-27' && !samNow.confirmed_at && !samNow.confirm_at,
+    'look-only is the server\'s rule, not just the screen\'s: he can\'t mark as confirmed, cancel, record a send or move the day ("' + sNo[0] + '"), and Sam\'s booking is untouched');
+  const lookers = (await post('/dev/eval', { js: "JSON.stringify([{ name: 'Satpal Oshan', roles: 'booker,presenter', active: true }, { name: 'Satpal Oshan', roles: 'admin', active: false }, " +
+    "{ name: 'Sam Other', roles: 'admin', active: true }, { name: 'Satpal Oshan', roles: 'admin', active: true }].map(bookView))" })).out;
+  ok(lookers === '[false,false,false,true]', 'only an admin who\'s named and switched on: the same name without admin, switched off, or an admin who isn\'t named gets nothing');
   let s = await api(jess, 'bookingAction', { id: sam.id, act: 'sent', kind: 'confirm', via: 'whatsapp' });
   ok(/^2026-10-26 13:00/.test(s.confirm_at) && s.confirm_by === 'Jess Grace' && s.confirm_via === 'whatsapp' && !s.no_whatsapp, 'sending the confirmation is saved: when, by whom, WhatsApp');
   s = await api(jess, 'bookingAction', { id: sam.id, act: 'yes' });
@@ -422,6 +438,33 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   ok(missBtns === 'Sorry we missed you, by: | 💬 WhatsApp | 📱 Text | 📅 Rebook' && !/Text instead/.test(missRow),
     'his "didn\'t come" row says it the same way: ' + missBtns);
   await shot(ap, 'b5-didnt-come', true);
+  // The rule (Angad, 17 Dec 2026: "Angad, Rubal, Jess, and Satpal, these 4 people should be able to see Hyrre and Indeed appointments status
+  // on their logins"). Satpal's login at the same moment: Angad's page to look at, and nothing on it that books, sends or changes
+  const lk = await as(satpal);
+  const sTabs = JSON.stringify(await lk.$$eval('.tabbar button', b => b.map(x => x.dataset.tab)));
+  await lk.click('.tabbar button[data-tab=book]'); await lk.waitForSelector('.bklook'); await lk.waitForSelector('.bkrow');
+  const sTxt = await lk.innerText('#page'), sRow = await lk.innerText('.bkrow:has-text("Ollie")'), sSplit = await splitNow(lk);
+  ok(sTabs === '["today","chase","academy","all","book","pay"]' && sSplit.length > 0 && JSON.stringify(sSplit) === JSON.stringify(await splitNow(ap)) &&
+    JSON.stringify(await tilesNow(lk)) === JSON.stringify(await tilesNow(ap)) && /Yours to look at/.test(sTxt) && /Booking, sending and changes stay with Angad, Jess and Rubal\./.test(sTxt),
+    'Satpal\'s login: Book Appts next to Appts Attended (' + sTabs + '), "👀 Yours to look at", the same tiles and From table as Angad\'s: ' + JSON.stringify(sSplit));
+  ok(/Didn't come/.test(sRow) && !(await lk.$('#bookNew, #webcard, #bkconfs, [data-bkyes], [data-bkre], [data-bkrem], .tsend, .tslbl, .bkbtns, a[data-kind]')) &&
+    await lk.$('.bkpdf') && await lk.$('[data-bkmode=week]'),
+    'nothing on it books, sends or changes: no 📅 Book a presentation, no reminders button, no WhatsApp / Text, no Rebook, no Mark as confirmed; Ollie\'s row just says he didn\'t come; the PDF and Day | Week stay');
+  await lk.click('.bkrow:has-text("Ollie") .main[data-bk]'); await lk.waitForSelector('.bksheet .bklookn');
+  const sSheet = await lk.innerText('.bksheet');
+  ok(!(await lk.$('.bksheet #bkc, .bksheet #bkr, .bksheet #bky, .bksheet #bke, .bksheet #bkx, .bksheet #bkm, .bksheet #bkre')) && /Booked by /.test(sSheet) && /Indeed/.test(sSheet) &&
+    /Yours to look at/.test(sSheet) && await lk.$('.bksheet #bkdone'),
+    'tap a name: the booking as it stands (who booked it, where they applied, what was sent), "👀 Yours to look at", and only Done');
+  await shot(lk, 'b5-look-only', true);
+  await lk.click('.bksheet #bkdone');
+  await lk.click('[data-bkmode=week]'); await lk.waitForSelector('#bkwprev');
+  const sHeadW = await lk.$$eval('.bksplit th', l => l.map(x => x.textContent).join('|')), sWk = await splitNow(lk);
+  ok(sHeadW === 'From|Booked|Confirmed|Came|Didn\'t come|Show-up' && sWk.some(r => r[0] === 'indeed') && (await lk.$$('.kpis .kpi')).length === 5 &&
+    !(await lk.$('[data-bkrem], [data-bkyes], [data-bkre], .tsend')),
+    'his week: the five tiles with Show-up and the From table (' + sWk.map(r => r[0]).join(', ') + '), still nothing to send');
+  await lk.click('#abMe'); await lk.waitForSelector('#mTeam');
+  ok(true, 'Team is under his initials now, as it is for Angad, Jess and Rubal (seven tabs don\'t fit a phone)');
+  await lk.context().close();
   await ap.click('.bkrow:has-text("Ollie") [data-bkre]'); await ap.waitForSelector('.bksheet #bkfn');
   const rbv = [await ap.inputValue('#bkfn'), await ap.inputValue('#bkmob'), await ap.innerText('.bksheet .label')];
   ok(rbv[0] === 'Ollie' && rbv[1] === '07700900124' && /Rebook/i.test(rbv[2]), '📅 Rebook opens the form with his details filled in ' + JSON.stringify(rbv));
@@ -478,7 +521,7 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
     JSON.stringify(srcRows[srcRows.length - 1].slice(4, 6)) === JSON.stringify([String(bs.four.booked), String(bs.four.came)]) &&
     await spp.evaluate(() => document.querySelector('.susrc').scrollWidth <= document.querySelector('.showup').clientWidth),
     'on the card: Source | This week (Booked · Came · %) | Last 4 weeks (Booked · Came · %), "Job Ad #1 … 3 · 2 · 67%", and an "All" row with the card\'s totals; it fits a phone');
-  ok(/Jess Grace/.test(sut) && /Angad Oshan/.test(sut) && /Teamtailor/.test(sut) && !(await spp.$('.tabbar button[data-tab=book]')) && await spp.$('.tabbar button[data-tab=team]'), 'Satpal (admin): the 📅 Show-up card on Appts Attended; no Book Appts tab (he isn\'t on the booking team), Team stays a tab');
+  ok(/Jess Grace/.test(sut) && /Angad Oshan/.test(sut) && /Teamtailor/.test(sut) && await spp.$('.tabbar button[data-tab=book]') && !(await spp.$('.tabbar button[data-tab=team]')), 'Satpal (admin): the 📅 Show-up card on Appts Attended; Book Appts is a tab to look at (17 Dec), so Team is under his initials');
   await shot(spp, 'b7-showup', true);
   // A week nobody counts for yet (next week, looked at now; a Monday before 10:30 is the same): the card stays, for the 4 weeks by source
   const nextWe = (() => { const d = new Date(weNow + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 7); return d.toISOString().slice(0, 10); })();
@@ -1035,6 +1078,17 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   ok(JSON.stringify(await xpg.$$eval('#bkdays [data-day]', b => b.map(x => x.dataset.day))) === '["2026-12-29","2026-12-30","2027-01-04","2027-01-05","2027-01-06"]',
     'and her form\'s days skip the closed ones: Tue 29, Wed 30 Dec, then Mon 4 Jan on');
   await xpg.context().close();
+
+  // Satpal's live record is booker + presenter + admin (the test's Satpal is admin only). Seven tabs don't fit a phone, so his own
+  // candidates ("Mine") go under his initials, where Team already is; Book Appts stays next to Appts Attended
+  const satRec = users.find(u => u.name === 'Satpal Oshan'), adminNow = await loginApi(users.find(u => u.id === angadId).email);  // the October logins have run out by now
+  await api(adminNow, 'saveUser', { user: { id: satRec.id, name: satRec.name, email: satRec.email, company: satRec.company, roles: ['booker', 'presenter', 'admin'], active: true } });
+  const lk2 = await as(await loginApi('satpal@jussmarketing.co.uk'));
+  const sLive = JSON.stringify(await lk2.$$eval('.tabbar button', b => b.map(x => x.dataset.tab)));
+  await lk2.click('#abMe'); await lk2.waitForSelector('#mMine');
+  ok(sLive === '["today","chase","academy","all","book","pay"]' && await lk2.$('#mTeam') && (await api(await loginApi('satpal@jussmarketing.co.uk'), 'me')).bookView === true,
+    'as booker + presenter + admin (his live record): ' + sLive + ', with 📞 My candidates and 👥 Team under his initials');
+  await lk2.context().close();
 
   await browser.close();
   require('./watch').report(pageErrors); passed++;

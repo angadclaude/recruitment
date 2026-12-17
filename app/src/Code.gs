@@ -38,6 +38,10 @@ const CONFIG = {
   // Booking a presentation straight after the call (Angad, 23 Oct): these three book applicants (Teamtailor CVs) from the app,
   // which writes the confirmation, the evening-before reminder and "sorry we missed you", and check-in finds the booking.
   BOOK_TEAM: ['angad@linkmarketing.org.uk', 'jess@linkmarketing.org.uk', 'rubal@jussmarketing.co.uk', 'Renzy Mendes'],  // a name for someone on a shared mailbox (never a team member's email here). Christie left 2 Dec; Renzy from 3 Dec
+  // Who sees the Hyrre and Indeed appointments' status on Book Appts (Angad, 17 Dec 2026: "Angad, Rubal, Jess, and Satpal, these 4 people
+  // should be able to see Hyrre and Indeed appointments status on their logins. Just put that as a rule"). By name. Anyone here who isn't
+  // on the booking team (Satpal) gets Book Appts to look at only: bookView
+  BOOK_VIEW: ['Angad Oshan', 'Rubal Oshan', 'Jess Grace', 'Satpal Oshan'],
   // Someone who left: until the date, a check-in that names them (or picks them from an old list) is credited to who took
   // over, as if an admin had moved it (Angad, 26 Oct: Fiza left; anyone in for her that week is Angad's). After it: no booker.
   // Their earlier appointments stay theirs (who booked an appointment never changes after the fact: Angad, 27 Oct); the alerts
@@ -1249,13 +1253,14 @@ function me(req, u) {
     bookTeam: bookTeam(),
     bellTapFrom: CONFIG.BELL_TAP_FROM,  // from this week ending, a starter's campaign has to be tapped before they go on a bell sheet
     bookOwn: ownBook(u),  // a booker or presenter: their own Book Appts, only the bookings they made (17 Dec)
+    bookView: bookView(u),  // named to see the Hyrre and Indeed appointments' status, not on the booking team (Satpal): Book Appts to look at only
     badges: canBadge(u),  // Day 1 → 🪪 Badges: the badge team only (Jess, Rubal, Renzy)
     book: { time: CONFIG.BOOK_TIME, co: CONFIG.BOOK_CO, missed: CONFIG.BOOK_MISSED_TIME, sources: BOOK_SOURCES,
       hosts: CONFIG.BOOK_HOSTS, lengthMin: CONFIG.BOOK_LENGTH_MIN,  // "Rubal or Jess will be hosting…", "done by 11:30"
       webWhy: WEB_WHY, webDays: CONFIG.WEB.CARD_DAYS,
       baTime: CONFIG.BA_ARRIVE_TIME, baRemind: CONFIG.BA_REMIND_TIME, baMorning: CONFIG.BA_MORNING_TIME, baChase: CONFIG.BA_CHASE_TIME, closed: CONFIG.CLOSED_DAYS || [],  // a BA's own (17 Dec)
       accounts: ownBook(u) ? baAccounts(u) : [],  // the Indeed accounts they've booked from, newest first (one tap next time)  // website applicants: the reasons for "Not going ahead", and how long they stay on the card
-      hyrre: canBook(u) ? hyrreInfo() : null, hyrreBy: CONFIG.HYRRE.BOOKER,  // the last pull from Hyrre (Book Appts)
+      hyrre: bookSee(u) ? hyrreInfo() : null, hyrreBy: CONFIG.HYRRE.BOOKER,  // the last pull from Hyrre (Book Appts)
       hyrreManager: isHyrreManager(u),  // has the office phone: the only one who sends Megan's (Renzy since 3 Dec)
       hyrreSender: (hyrreSender() || {}).name || '',  // set: only that person sends Megan's (the office phone); everyone else sees who does
       hyrreMarks: hyrreMarking(todayStr()) ? CONFIG.HYRRE.MARK_PULL : '' },  // its no-shows are marked in Hyrre by the pull at this time
@@ -1282,8 +1287,8 @@ function bundle(req, u) {
   if (req.withMe) out.me = me(req, u);
   if (req.withUsers && isAdmin(u)) out.users = listUsers(req, u).users;
   out.today = todayStr();  // an app left open overnight asks for "me" again when this moves on (11 Nov: Monday's reminders said "tomorrow")
-  if (bookAny(u)) out.bookings = bookingList(req, u).items;  // the booking team: who's booked for the presentations; a booker or presenter: their own (17 Dec)
-  if (canBook(u)) out.hyrre = hyrreInfo();  // …and Hyrre's last pull
+  if (bookAny(u) || bookView(u)) out.bookings = bookingList(req, u).items;  // the booking team: who's booked for the presentations; a booker or presenter: their own (17 Dec); named to look (bookView): everyone's
+  if (bookSee(u)) out.hyrre = hyrreInfo();  // …and Hyrre's last pull
   if (canBook(u)) out.applicants = webApplicants(u);  // …and who applied on the website and is still to call (Book Appts' top card)
   // The number on the Chase tab: this week's people to chase (nothing is carried over from earlier weeks since 11 Nov: chaseCarry stays 0)
   const cw = weekEnding(todayStr()), now = chaseNow(u);
@@ -2037,7 +2042,7 @@ function namedInSettings(name) {
   const n = normName(name), is = l => (l || []).some(e => String(e).indexOf('@') < 0 && normName(e) === n), out = [];
   if (is(CONFIG.BADGE_TEAM)) out.push('badges');
   if (is(CONFIG.RECRUIT_TEAM)) out.push('the recruitment team');
-  if (is(CONFIG.BOOK_TEAM)) out.push('Book Appts');
+  if (is(CONFIG.BOOK_TEAM) || is(CONFIG.BOOK_VIEW)) out.push('Book Appts');
   if (is(CONFIG.WEB.CALLERS.concat(CONFIG.WEB.STALLED_ALSO))) out.push('the website applicants\' alerts');
   if (is([CONFIG.HYRRE.MANAGER])) out.push('Megan\'s bookings');
   if (is(CONFIG.OFFICE_BOOKERS)) out.push('Office bookings');
@@ -3343,6 +3348,14 @@ function canBook(u) { return !!u && bookTeam().some(t => t.id === u.id); }
  *  Admins stay as they are (the booking team sees everyone's; an admin who isn't on it has no Book Appts). */
 function ownBook(u) { if (!u) return false; const r = rolesOf(u); return truthy(u.active) && !isAdmin(u) && !canBook(u) && (r.indexOf('booker') >= 0 || r.indexOf('presenter') >= 0); }
 function bookAny(u) { return canBook(u) || ownBook(u); }
+/** Named to see the Hyrre and Indeed appointments' status (CONFIG.BOOK_VIEW) without being on the booking team (Satpal): Book Appts to
+ *  look at only. Everyone's bookings as the booking team sees them (the tiles, the From table, each person's status, Hyrre's last pull,
+ *  the PDF), and nothing to do there: booking, sending, confirming, cancelling and the website applicants stay the booking team's
+ *  (saveBooking, bookingAction and applicantAction refuse them as before). Admins only, switched on: the list carries candidates'
+ *  mobiles, which an admin sees anyway, so a name there that isn't an admin's gets nothing. */
+function bookView(u) { return !!u && truthy(u.active) && isAdmin(u) && !canBook(u) && (CONFIG.BOOK_VIEW || []).some(n => namedAs(u, n)); }
+/** Sees the office's Book Appts: the booking team, and whoever is named to look (bookView). */
+function bookSee(u) { return canBook(u) || bookView(u); }
 /** Theirs to see and change: the booking team, everyone's; anyone else, only what they booked. */
 function bookMine(u, b) { return canBook(u) || (ownBook(u) && b.booked_by_id === u.id); }
 const BOOK_NOT_YOURS = 'That booking isn\'t yours.';  // no "ask the office": a BA's recruitment is their own, nothing goes back to the support team (Angad, 17 Dec)
@@ -3354,7 +3367,7 @@ function getBooking(id) {
 }
 /** Bookings from a week ago onwards (cancelled ones left off): the Today page's "Expected today", "Coming up" and "Didn't come". */
 function bookingList(req, u) {
-  if (!bookAny(u)) return { items: [] };
+  if (!bookAny(u) && !bookView(u)) return { items: [] };
   const from = addDays(weekEnding(todayStr()), -13);  // last week's Monday: Book Appts goes back a week, day by day or the whole week
   // Booked before CONFIRM existed (23 Oct), or from Hyrre before our reminders went to them too (30 Oct): give them their page now
   // …and before the short link (12 Nov): give them their code
@@ -3369,7 +3382,7 @@ function bookingList(req, u) {
   // A booker or presenter (ownBook): only the ones they booked, so nobody else's candidates or mobiles (17 Dec).
   // The booking team: everyone's, but the BAs' own only for an app that knows what they are (req.ba): a phone still on the version from
   // before would list them as the office's, with the office's wording and a send button on each
-  const team = canBook(u);
+  const team = bookSee(u);  // …and whoever is named to look (bookView): what the booking team sees
   return { items: readTable('Bookings').filter(b => b.status !== 'cancelled' && b.slot_date >= from && (team ? !!req.ba || !truthy(b.ba) : bookMine(u, b))).map(bookOut) };
 }
 /** The open booking a check-in on this mobile belongs to: the one nearest today (they may come on another day than booked). */

@@ -967,6 +967,9 @@ table.t td { padding: 9px 4px; border-bottom: 1px solid var(--line); vertical-al
 
 /* Booking a presentation after the call (Jess, Rubal, Angad, 23 Oct) */
 .bookcard { padding: 12px; }
+/* Named to look only (Satpal, 17 Dec): the same page with nothing to tap that books, sends or changes */
+.bookcard.bklook b { font-size: 15px; }
+.flag.bklookn { background: var(--soft); color: var(--ink); font-weight: 600; }
 .bkrow .main[data-bk], .bkdayh [data-bkday] { cursor: pointer; }
 .bkmode { margin: 4px 2px 12px; }
 .bkremd { margin: 0 0 12px; }
