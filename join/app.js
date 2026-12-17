@@ -1,4 +1,4 @@
-window.APP_VERSION = '0c3e5732';
+window.APP_VERSION = '212d20e0';
 
 (function () {
 'use strict';
@@ -6222,7 +6222,9 @@ function renderCandidate(c, quiet) {
       const v = rb.value, btn = e.currentTarget; if (!v || v === '__new') return toast('Choose a booker');
       if (v === c.booker_id) return toast('Already ' + (c.booker_name || 'their booker') + ' ✓');
       busy(btn, true, 'Saving…');
-      call('reassignBooker', { id: c.id, booker_id: v }).then(nc => saved(nc, 'Booker updated ✓')).catch(x => { busy(btn, false); toast(x.message); });
+      // Picked Rubal or Satpal: theirs are credited to Jess (the server's CREDIT_TO rule, Angad 17 Dec), so say whose it is now
+      call('reassignBooker', { id: c.id, booker_id: v }).then(nc => saved(nc, nc.booker_id && nc.booker_id !== v ? 'Credited to ' + firstOf(nc.booker_name) + ' ✓ (the office\'s appointments are ' + firstOf(nc.booker_name) + '\'s)' : 'Booker updated ✓'))
+        .catch(x => { busy(btn, false); toast(x.message); });
     };
     const addNew = (btn, allowSimilar) => {
       const name = document.getElementById('nbkn').value.trim();
