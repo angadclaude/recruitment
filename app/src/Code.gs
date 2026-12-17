@@ -58,6 +58,12 @@ const CONFIG = {
   // before", and their people are asked to come in for 9:45 (the presentation is still 10:00, "didn't come" still 10:30)
   BA_REMIND_TIME: '22:00',
   BA_ARRIVE_TIME: '09:45',
+  // …and the alerts that keep each BA on top of their own (Angad, 17 Dec: "make sure that the guys keep getting alerts so they can keep
+  // on top of their own recruitment. Nothing should be passed on back to the support team"). All to the BA, never the office
+  BA_CONFIRM_WAIT_MIN: 10,        // a booking with no confirmation sent after this long (their AI booked it): "📨 N confirmations to send", once per booking
+  BA_NUDGE_FROM: '08:00', BA_NUDGE_TO: '21:59',  // …only in these hours (one booked overnight is alerted at 08:00)
+  BA_MORNING_TIME: '08:00',       // on the day: "🌅 Today 9:45am: N of yours", who's confirmed and who isn't
+  BA_CHASE_TIME: '16:00',         // on the day: anyone who didn't come and still hasn't had "sorry we missed you" or a rebook
   // Weekdays the office is shut: a BA can't book them, and their "sorry we missed you" offers the next open days
   CLOSED_DAYS: ['2026-12-24', '2026-12-25', '2026-12-28', '2026-12-31', '2027-01-01'],
   BOOK_LENGTH_MIN: 90,            // "done by 11:30" in the reminder: the slot time plus this (the long end of "approximately 60–90 minutes")
@@ -217,7 +223,8 @@ const SHEETS = {
     'hyrre_id', 'hyrre_at',  // booked in Hyrre (its application id) and when the morning pull last saw it there
     'short_code',  // their page's short link (…/b/<code>): 8 random letters and numbers, nothing about them in it
     'welcome_at', 'welcome_by', 'welcome_via',  // unused since 30 Nov 2026: Megan's same-day welcome, taken out (Angad: "not needed… I just need the reminders for the next day")
-    'ba', 'account'],  // booked by a BA, a booker or presenter, for themselves (17 Dec 2026), and the Indeed account they applied to (their messages and page use its name)
+    'ba', 'account',  // booked by a BA, a booker or presenter, for themselves (17 Dec 2026), and the Indeed account they applied to (their messages and page use its name)
+    'nudged_at'],  // a BA's: when they were alerted that its confirmation hadn't been sent (once per booking)
   History: ['attended_date', 'full_name', 'mobile', 'email', 'booker_raw', 'presenter_raw'],
   Codes: ['email', 'code_hash', 'expires', 'attempts'],
   Sessions: ['token', 'user_id', 'expires'],
@@ -1225,7 +1232,7 @@ function me(req, u) {
     book: { time: CONFIG.BOOK_TIME, co: CONFIG.BOOK_CO, missed: CONFIG.BOOK_MISSED_TIME, sources: BOOK_SOURCES,
       hosts: CONFIG.BOOK_HOSTS, lengthMin: CONFIG.BOOK_LENGTH_MIN,  // "Rubal or Jess will be hosting…", "done by 11:30"
       webWhy: WEB_WHY, webDays: CONFIG.WEB.CARD_DAYS,
-      baTime: CONFIG.BA_ARRIVE_TIME, baRemind: CONFIG.BA_REMIND_TIME, closed: CONFIG.CLOSED_DAYS || [],  // a BA's own (17 Dec)
+      baTime: CONFIG.BA_ARRIVE_TIME, baRemind: CONFIG.BA_REMIND_TIME, baMorning: CONFIG.BA_MORNING_TIME, baChase: CONFIG.BA_CHASE_TIME, closed: CONFIG.CLOSED_DAYS || [],  // a BA's own (17 Dec)
       accounts: ownBook(u) ? baAccounts(u) : [],  // the Indeed accounts they've booked from, newest first (one tap next time)  // website applicants: the reasons for "Not going ahead", and how long they stay on the card
       hyrre: canBook(u) ? hyrreInfo() : null, hyrreBy: CONFIG.HYRRE.BOOKER,  // the last pull from Hyrre (Book Appts)
       hyrreManager: isHyrreManager(u),  // has the office phone: the only one who sends Megan's (Renzy since 3 Dec)
@@ -2813,6 +2820,9 @@ function keepWarm() {
   try { maybeDay1Reminder(); } catch (e) { console.error(e); }
   try { maybeBookingReminders(); } catch (e) { console.error(e); }
   try { maybeBaReminders(); } catch (e) { console.error(e); }
+  try { maybeBaConfirmNudge(); } catch (e) { console.error(e); }
+  try { maybeBaMorning(); } catch (e) { console.error(e); }
+  try { maybeBaNoShows(); } catch (e) { console.error(e); }
   try { maybeMissedBookings(); } catch (e) { console.error(e); }
   try { maybeHyrreLate(); } catch (e) { console.error(e); }
   try { webAlerts(); } catch (e) { console.error(e); }  // website applicants: the 08:00 overnight alert, and the one "nobody's called yet"
@@ -3173,7 +3183,7 @@ function ownBook(u) { if (!u) return false; const r = rolesOf(u); return truthy(
 function bookAny(u) { return canBook(u) || ownBook(u); }
 /** Theirs to see and change: the booking team, everyone's; anyone else, only what they booked. */
 function bookMine(u, b) { return canBook(u) || (ownBook(u) && b.booked_by_id === u.id); }
-const BOOK_NOT_YOURS = 'That booking isn\'t yours. Ask the office if it needs changing.';
+const BOOK_NOT_YOURS = 'That booking isn\'t yours.';  // no "ask the office": a BA's recruitment is their own, nothing goes back to the support team (Angad, 17 Dec)
 function bookOut(b) { const o = Object.assign({}, b); delete o._row; return o; }
 function getBooking(id) {
   const r = rowOfId('Bookings', id);
@@ -3345,7 +3355,7 @@ function saveBooking(req, u) {
     }
     const open = readTable('Bookings').filter(x => x.status === 'booked' && x.mobile === mobile && x.slot_date >= today && x.id !== f.rebook_of)[0];
     // Someone else's (a booker booking their own can't see it): no day or name, just who to ask
-    if (open && !bookMine(u, open)) throw new Error('They\'re already booked in for a presentation by someone else. Ask the office if they need another day.');
+    if (open && !bookMine(u, open)) throw new Error('They\'re already booked in by someone else, and the first booking stands. They can\'t be booked twice.');
     if (open) throw new Error('Already booked for ' + longDate(open.slot_date) + ' (by ' + open.booked_by.split(' ')[0] + '). Open their booking to change the day.');
     const old = f.rebook_of ? getBooking(f.rebook_of) : null;
     if (old && !bookMine(u, old)) throw new Error(BOOK_NOT_YOURS);
@@ -3478,6 +3488,65 @@ function remindAlerts(rows, when, day) {
       list.map(b => b.first_name + (b.confirmed_at ? ' ✅' : ' ⏳')).join(', ') + '. Tap to send the reminders, signed ' + (hy ? megan : 'by you') + '.', 'bookrem');
   });
 }
+// ───── A BA's own bookings: the alerts that keep them on top of their own recruitment (Angad, 17 Dec 2026) ─────
+// Each goes to the BA who booked them and to nobody else: the office isn't asked to chase, send or rebook a BA's people.
+function baEach(rows, fn) {
+  const by = {};
+  rows.forEach(b => { (by[b.booked_by_id] = by[b.booked_by_id] || []).push(b); });
+  Object.keys(by).forEach(id => { const u = userById(id); if (u) fn(u, by[id].sort((a, b) => a.slot_date.localeCompare(b.slot_date) || a.first_name.localeCompare(b.first_name))); });
+}
+function baNames(l, max) { return firstNames(l.map(b => ({ full_name: b.first_name })), max || 6); }
+function ampmOf(hm) { const H = Number(hm.slice(0, 2)); return ((H + 11) % 12 + 1) + ':' + hm.slice(3, 5) + (H < 12 ? 'am' : 'pm'); }
+function minsBetween(a, b) { const t = s => Date.parse(String(s).slice(0, 16).replace(' ', 'T') + ':00Z'); return Math.round((t(b) - t(a)) / 60000); }
+/** "📨 2 confirmations to send": a BA's booking that has had no confirmation BA_CONFIRM_WAIT_MIN after it was made. Their AI books for
+ *  them from Indeed, silently, so this is what tells them one is waiting. Once per booking (nudged_at, saved before the alert goes);
+ *  08:00 to 21:59, so one booked overnight is alerted in the morning. */
+function maybeBaConfirmNudge() {
+  const now = nowStr(), today = now.slice(0, 10), hm = now.slice(11, 16);
+  if (hm < CONFIG.BA_NUDGE_FROM || hm > CONFIG.BA_NUDGE_TO) return;
+  const due = b => truthy(b.ba) && b.status === 'booked' && b.slot_date >= today && !b.confirm_at && !b.nudged_at && minsBetween(b.created_at, now) >= CONFIG.BA_CONFIRM_WAIT_MIN;
+  if (!readTable('Bookings').some(due)) return;  // nobody waiting: no lock, nothing written
+  const rows = withLock(() => {
+    delete MEMO.Bookings;
+    const l = readTable('Bookings').filter(due);
+    l.forEach(b => { b.nudged_at = now; writeRow('Bookings', b); });
+    return l;
+  });
+  baEach(rows, (u, list) => notify([u], '📨 ' + plural(list.length, 'confirmation') + ' to send',
+    list.map(b => b.first_name + ' (' + DAYS_LONG[weekday(b.slot_date)] + ')').join(', ') + (list.length === 1 ? ' is booked in but hasn\'t' : ' are booked in but haven\'t') +
+    ' had the confirmation yet. Tap to send ' + (list.length === 1 ? 'it' : 'them') + ', signed by you.', 'bookconf'));
+}
+/** BA_MORNING_TIME on the day (before they're due in): "🌅 Today 9:45am: 3 of yours", who's confirmed and who isn't, opening their send list. */
+function maybeBaMorning() {
+  const now = nowStr(), today = now.slice(0, 10), hm = now.slice(11, 16);
+  if (hm < CONFIG.BA_MORNING_TIME || hm >= CONFIG.BA_ARRIVE_TIME) return;
+  if (!claim('BOOK_BA_MORNING', today)) return;  // claimed (and saved) before anything goes out
+  baEach(readTable('Bookings').filter(b => truthy(b.ba) && b.status === 'booked' && b.slot_date === today), (u, list) => {
+    const yes = list.filter(b => b.confirmed_at), no = list.filter(b => !b.confirmed_at);
+    notify([u], '🌅 Today ' + ampmOf(CONFIG.BA_ARRIVE_TIME) + ': ' + list.length + ' of yours',
+      (yes.length ? '✅ Confirmed: ' + baNames(yes) + '. ' : '') + (no.length ? '⏳ Not confirmed: ' + baNames(no) + '. Tap to send their reminder.' : 'All confirmed 🙌'), 'bookrem');
+  });
+}
+/** BA_CHASE_TIME on the day: anyone of theirs who didn't come and still hasn't had "sorry we missed you" or a rebook (a rebook turns
+ *  the missed one into a no-show, so "booked" here means nothing's been done). Once a day. */
+function maybeBaNoShows() {
+  const now = nowStr(), today = now.slice(0, 10), hm = now.slice(11, 16);
+  if (hm < CONFIG.BA_CHASE_TIME || hm > '20:59') return;
+  if (!claim('BOOK_BA_NOSHOW', today)) return;  // claimed (and saved) before anything goes out
+  baEach(readTable('Bookings').filter(b => truthy(b.ba) && b.status === 'booked' && b.slot_date === today && !b.missed_at), (u, list) =>
+    notify([u], '📅 ' + plural(list.length, 'no-show') + ' still to message', baNames(list) + ' didn\'t come today and ' + (list.length === 1 ? 'hasn\'t' : 'haven\'t') +
+      ' had "sorry we missed you" yet. Tap to message them and rebook.', 'bookmiss'));
+}
+/** A BA's week of their own bookings, for Friday's roundup: booked for Mon–Fri, how many came, no-shows nobody has rebooked, and next week so far. */
+function baWeek(u, today) {
+  const we = weekEnding(today), mon = addDays(we, -6), fri = addDays(we, -2);
+  const mine = readTable('Bookings').filter(b => truthy(b.ba) && b.booked_by_id === u.id && b.status !== 'cancelled');
+  const wk = mine.filter(b => b.slot_date >= mon && b.slot_date <= fri), came = wk.filter(b => b.status === 'came').length;
+  const lost = wk.filter(b => b.status === 'booked' && bookingOver(b)), next = mine.filter(b => b.status === 'booked' && b.slot_date > we && b.slot_date <= addDays(we, 7)).length;
+  return { booked: wk.length, came: came, lost: lost, next: next,
+    line: '📅 Booked in the app: ' + wk.length + ' · came ' + came + (wk.length ? ' (' + Math.round(came / wk.length * 100) + '%)' : '') +
+      (lost.length ? ' · ' + plural(lost.length, 'no-show') + ' not rebooked: ' + baNames(lost) : '') + (next ? ' · next week so far: ' + next : '') };
+}
 /** BOOK_MISSED_TIME on the day: whoever booked them hears who didn't come, with a "sorry we missed you" to send. */
 function maybeMissedBookings() {
   const now = nowStr(), today = now.slice(0, 10), hm = now.slice(11, 16);
@@ -3510,7 +3579,10 @@ function showupRows(from, to) {
 }
 function showupFor(we) {
   const mon = addDays(we, -6), fri = addDays(we, -2);
-  const rows = showupRows(mon, fri);
+  // The office's and Megan's, as before: a BA's own bookings (17 Dec) are counted in their own block, never in these
+  const office = b => !truthy(b.ba), all = showupRows(mon, fri), rows = all.filter(office);
+  const baBy = {};
+  all.filter(b => truthy(b.ba)).forEach(b => { const k = b.booked_by_id; baBy[k] = baBy[k] || { id: k, name: b.booked_by, booked: 0, came: 0 }; baBy[k].booked++; if (b.status === 'came') baBy[k].came++; });
   const by = {}, src = {};
   rows.forEach(b => {
     const k = b.booked_by_id, s = b.source || 'Other';
@@ -3522,7 +3594,7 @@ function showupFor(we) {
   const list = o => Object.keys(o).map(k => o[k]).sort((a, b) => b.booked - a.booked);
   // By where they applied (Angad, 12 Nov: Job Ad #1–#5, Hirematic, Teamtailor…): this week and the 4 weeks to this one (this week and the
   // three before it), the same bookings and the same "came" as the card's totals, so each column adds up to its total. Most came first.
-  const four = showupRows(addDays(mon, -21), fri), bs = {}, came = l => l.filter(b => b.status === 'came').length;
+  const four = showupRows(addDays(mon, -21), fri).filter(office), bs = {}, came = l => l.filter(b => b.status === 'came').length;
   const tally = (l, k) => l.forEach(b => {
     const s = b.source || 'Other';
     bs[s] = bs[s] || { source: s, week: { booked: 0, came: 0 }, four: { booked: 0, came: 0 } };
@@ -3531,7 +3603,9 @@ function showupFor(we) {
   tally(rows, 'week'); tally(four, 'four');
   const bySource = Object.keys(bs).map(k => bs[k]).sort((a, b) => b.week.came - a.week.came || b.four.came - a.four.came || b.week.booked - a.week.booked ||
     b.four.booked - a.four.booked || a.source.localeCompare(b.source));
+  const baRows = list(baBy);
   return { rows: list(by), sources: list(src), booked: rows.length, came: came(rows),
+    ba: { rows: baRows, booked: baRows.reduce((n, r) => n + r.booked, 0), came: baRows.reduce((n, r) => n + r.came, 0) },  // BAs' own bookings, by BA
     bySource: { from: addDays(mon, -21), to: fri, rows: bySource, four: { booked: four.length, came: came(four) } } };
 }
 /** After 12 weeks a booking keeps who, when and whether they came; the notes from the call and their page's link go. */
@@ -4263,7 +4337,11 @@ function weeklyRoundups(today) {
   const rows = readTable('Candidates').filter(c => c.week_ending === weekEnding(today));
   const users = usersAll().filter(u => truthy(u.active) || successorsOf(u).length);
   const stats = users.filter(u => has(u, 'booker')).map(u => weekStats(u, rows)).filter(s => s.all.length);
-  stats.forEach(s => { const r = roundupFor(s); notify([s.user], whose(s.user, r.title), r.body, 'chase'); });
+  // A BA's own bookings (17 Dec): a line on their roundup; someone with bookings but no check-ins this week still hears how the week went
+  const bas = users.filter(u => truthy(u.active) && ownBook(u)).map(u => ({ u: u, w: baWeek(u, today) })).filter(x => x.w.booked || x.w.next), baOf = {};
+  bas.forEach(x => { baOf[x.u.id] = x.w; });
+  stats.forEach(s => { const r = roundupFor(s), w = baOf[s.user.id]; notify([s.user], whose(s.user, r.title), r.body + (w ? '\n' + w.line : ''), 'chase'); });
+  bas.filter(x => !stats.some(s => s.user.id === x.u.id)).forEach(x => notify([x.u], '📅 Your bookings this week: ' + x.w.booked + ' booked · ' + x.w.came + ' came', x.w.line, 'book'));
   const admins = users.filter(x => truthy(x.active) && isAdmin(x));
   if (CONFIG.TEAM_ROUNDUP && admins.length && stats.length) { const t = teamRoundup(stats, rows); notify(admins, t.title, t.body + '\nTap to chase them in one go.', 'chase'); }
 }

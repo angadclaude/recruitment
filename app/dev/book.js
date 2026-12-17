@@ -747,11 +747,11 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
     await refused(hasini, 'bookingAction', { id: zara.id, act: 'sent', kind: 'remind', via: 'whatsapp' }),
     await refused(nathan, 'saveBooking', { booking: { rebook_of: zara.id, first_name: 'Zara', mobile: '07700900509', slot_date: '2026-11-10' } }),
     await refused(fiza, 'saveBooking', { booking: { id: kofi.id, first_name: 'Kofi', mobile: '07700900502', slot_date: '2026-11-10' } })];
-  ok(nope.every(e => e === 'That booking isn\'t yours. Ask the office if it needs changing.'),
+  ok(nope.every(e => e === 'That booking isn\'t yours.'),
     'nobody else\'s: Nathan and Hasini can\'t move, confirm, cancel, send or rebook Fiza\'s Zara, and Fiza can\'t move Hasini\'s Kofi ("That booking isn\'t yours…")');
   const dupE = await refused(fiza, 'saveBooking', { booking: { first_name: 'Kofi', mobile: '07700900502', slot_date: '2026-11-10' } });
-  ok(dupE === 'They\'re already booked in for a presentation by someone else. Ask the office if they need another day.',
-    'Fiza tries to book Kofi too (Hasini\'s): "already booked in for a presentation by someone else. Ask the office": no day, no name');
+  ok(dupE === 'They\'re already booked in by someone else, and the first booking stands. They can\'t be booked twice.',
+    'Fiza tries to book Kofi too (Hasini\'s): "already booked in by someone else, and the first booking stands": no day, no name, and nothing sent to the office');
   ok(/^Already booked for Monday 9th November \(by Fiza\)/.test(await refused(jess, 'saveBooking', { booking: { first_name: 'Zara', mobile: '07700900501', slot_date: '2026-11-10' } })),
     'the booking team still get the day and who: "Already booked for Monday 9th November (by Fiza)…"');
   // Their page and its card: the account's name only, 9:45, no company
@@ -810,6 +810,28 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
     'Nathan (a presenter): Today, Book Appts, NS Availability, Appts Attended; Hasini (booker + presenter): six tabs, and they fit a phone');
   await shot(hpg, 'b-own-hasini-tabs');
   await npg.context().close(); await hpg.context().close();
+  // Their alerts (Angad: "make sure that the guys keep getting alerts so they can keep on top of their own recruitment. Nothing should
+  // be passed on back to the support team"). 📨 A confirmation not sent 10 minutes after the booking was made (their AI booked it): once
+  const nudges = l => l.filter(x => /confirmations? to send/.test(x.body.headings.en));
+  let q0 = (await getJson('/dev/pushes')).length;
+  await setTime('2026-11-06T13:06:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
+  ok(!nudges(await pushesSince(q0)).length, 'a booking made 6 minutes ago with no confirmation sent: no alert yet');
+  await setTime('2026-11-06T13:20:00+00:00'); await post('/dev/run', { fn: 'keepWarm' }); await post('/dev/run', { fn: 'keepWarm' });
+  const ng = nudges(await pushesSince(q0)), nf = to(ng, fizaId), nh = to(ng, hasId);
+  ok(ng.length === 2 && nf.length === 1 && nf[0].body.headings.en === '📨 2 confirmations to send' &&
+    nf[0].body.contents.en === 'Zara (Monday), Tom (Tuesday) are booked in but haven\'t had the confirmation yet. Tap to send them, signed by you.' && /\?c=bookconf$/.test(nf[0].body.web_url) &&
+    nh.length === 1 && nh[0].body.headings.en === '📨 1 confirmation to send' && nh[0].body.contents.en === 'Kofi (Monday) is booked in but hasn\'t had the confirmation yet. Tap to send it, signed by you.' &&
+    !to(ng, jessId).length && !to(ng, angadId).length && !to(ng, rubalId).length,
+    'after 10 minutes: Fiza gets one "📨 2 confirmations to send" (Zara, Tom), Hasini "📨 1 confirmation to send" (Kofi); once each, and nothing to the office');
+  const cpg = await as(fiza, APP + 'index.html?c=bookconf');
+  await cpg.waitForSelector('.sheet [data-bks][data-kind=confirm]');
+  const ctxt = await cpg.innerText('.sheet');
+  ok(/📨 Confirmations/.test(ctxt) && /0 of 2 sent/.test(ctxt) && /Zara Ali/.test(ctxt) && /Tom Reed/.test(ctxt) && /Skye Promotions/.test(ctxt) &&
+    await cpg.textContent('.tabbar button[data-tab=book] .tbadge') === '2' && /📨 Send 2 confirmations/.test(await cpg.textContent('#bkconfs')),
+    'the alert opens her send list, "📨 Confirmations · 0 of 2 sent" (Zara, Tom); a red 2 on her Book Appts tab and "📨 Send 2 confirmations" on the page');
+  await shot(cpg, 'b-own-confirmations');
+  await cpg.context().close();
+  await api(fiza, 'bookingAction', { id: zara.id, act: 'sent', kind: 'confirm', via: 'whatsapp' });
   // 22:00 the night before, not 18:00 (the office's 18:00 is unchanged); someone booked that evening is in it, someone reminded that day isn't
   let p0 = (await getJson('/dev/pushes')).length;
   await setTime('2026-11-08T18:05:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
@@ -817,6 +839,7 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   ok(!to(ev, fizaId).length && !to(ev, hasId).some(p => /to remind/.test(p.body.headings.en)), 'at 18:00 Fiza and Hasini get nothing: theirs come at 22:00');
   await setTime('2026-11-08T20:00:00+00:00');
   const ivy = await api(fiza, 'saveBooking', { booking: { first_name: 'Ivy', last_name: 'Cole', mobile: '07700900506', slot_date: '2026-11-09', source: 'Indeed', account: 'Skye Promotions' } });
+  await api(fiza, 'bookingAction', { id: ivy.id, act: 'sent', kind: 'confirm', via: 'whatsapp' });
   await api(hasini, 'bookingAction', { id: kofi.id, act: 'sent', kind: 'remind', via: 'whatsapp' });
   p0 = (await getJson('/dev/pushes')).length;
   await setTime('2026-11-08T21:55:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
@@ -836,12 +859,24 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
     'the alert opens her reminders: Zara\'s, word for word: "It\'s Fiza from Skye Promotions. A reminder of your interview tomorrow", her link first, come in for 9:45am, directions, signed Fiza / Skye Promotions');
   await shot(rpg, 'b-own-remind', true);
   await rpg.context().close();
+  // 🌅 08:00 on the day: who's confirmed and who isn't
+  await api('', 'confirmBooking', { t: zara.confirm_token });
+  const mornings = l => l.filter(x => /^🌅 Today/.test(x.body.headings.en));
+  p0 = (await getJson('/dev/pushes')).length;
+  await setTime('2026-11-09T07:55:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
+  ok(!mornings(await pushesSince(p0)).length, 'nothing before 08:00');
+  await setTime('2026-11-09T08:05:00+00:00'); await post('/dev/run', { fn: 'keepWarm' }); await post('/dev/run', { fn: 'keepWarm' });
+  const mg = mornings(await pushesSince(p0)), mf = to(mg, fizaId), mh = to(mg, hasId);
+  ok(mg.length === 2 && mf.length === 1 && mf[0].body.headings.en === '🌅 Today 9:45am: 2 of yours' && mf[0].body.contents.en === '✅ Confirmed: Zara. ⏳ Not confirmed: Ivy. Tap to send their reminder.' &&
+    /\?c=bookrem$/.test(mf[0].body.web_url) && mh.length === 1 && mh[0].body.headings.en === '🌅 Today 9:45am: 1 of yours' && mh[0].body.contents.en === '⏳ Not confirmed: Kofi. Tap to send their reminder.',
+    '08:00 on the day: Fiza "🌅 Today 9:45am: 2 of yours · ✅ Confirmed: Zara. ⏳ Not confirmed: Ivy", Hasini hers; once each, nothing to the office');
   // On the day: hers whatever name they pick, and the no-shows to whoever booked them
   await setTime('2026-11-09T09:45:00+00:00');
   const zci = await api('', 'checkin', { form: Object.assign(form('Zara Ali', '07700900501').form, { booker_id: hasId }) });
   const zc = await api(angad, 'getCandidate', { id: zci.id });
   ok(zc.booker_id === fizaId && zc.company === 'LINK' && zc.brand === 'LINK' && zc.booking_id === zara.id && zc.booking_note === 'Friend of a BA',
     'Zara checks in picking Hasini: she\'s Fiza\'s (the booking wins), LINK, the note from the call on her record');
+  await api(nathan, 'saveNotes', { id: zci.id, rag: 'G', only: ['rag'] });  // rated in the room: an appointment for Fiza's week
   p0 = (await getJson('/dev/pushes')).length;
   await setTime('2026-11-09T10:35:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
   const dc = await pushesSince(p0), hm = to(dc, hasId).find(p => /didn't come today/.test(p.body.headings.en)), fm = to(dc, fizaId).find(p => /didn't come today/.test(p.body.headings.en));
@@ -854,11 +889,28 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   await kpg.context().close();
   // The booking team see a BA's booking but don't send for it, and a rebook by them stays the BA's
   const jpg2 = await as(jess);
-  await jpg2.click('.tabbar button[data-tab=book]'); await jpg2.waitForSelector('.bkrow:has-text("Kofi Mensah")');
+  await jpg2.click('.tabbar button[data-tab=book]'); await jpg2.waitForSelector('#bkbas');
+  const jday = await jpg2.innerText('#page');
+  ok(/Nobody booked for Monday 9 November/.test(jday) && /👥 BAs' own bookings · 3/.test(jday) && /1 came\. They run these themselves/.test(jday) && !(await jpg2.$('.kpis')) &&
+    !(await jpg2.$('#bkbas[open]')) && await jpg2.textContent('.tabbar button[data-tab=book] .tbadge') === '1',
+    'on Jess\'s phone the day is the office\'s as before (nobody of theirs for Monday: no tiles; the 1 on her tab is the website applicant, not a BA\'s); the BAs\' three are folded under it: "👥 BAs\' own bookings · 3 · 1 came"');
+  await jpg2.click('#bkbas summary'); await jpg2.waitForSelector('#bkbas[open]');
   const jrow = await jpg2.innerText('.bkrow:has-text("Kofi Mensah")');
   ok(/booked by Hasini/.test(jrow) && /Hasini sends their own from their phone/.test(jrow) && !(await jpg2.$('.bkrow:has-text("Kofi Mensah") a[data-bks]')) && !(await jpg2.$('.bkrow:has-text("Kofi Mensah") [data-bkre]')),
-    'on Jess\'s phone Kofi is on the day\'s list ("booked by Hasini") with no send or rebook: "📱 Hasini sends their own from their phone"');
+    'opened: Kofi ("booked by Hasini") with no send or rebook: "📱 Hasini sends their own from their phone"');
+  await shot(jpg2, 'b-own-office', true);
   await jpg2.context().close();
+  // 📅 16:00: anyone who didn't come and still hasn't been messaged or rebooked (Fiza messaged Ivy at 11:00, so only Hasini hears)
+  await api(fiza, 'bookingAction', { id: ivy.id, act: 'sent', kind: 'missed', via: 'whatsapp' });
+  const chases = l => l.filter(x => /still to message/.test(x.body.headings.en));
+  p0 = (await getJson('/dev/pushes')).length;
+  await setTime('2026-11-09T15:55:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
+  ok(!chases(await pushesSince(p0)).length, 'nothing before 16:00');
+  await setTime('2026-11-09T16:05:00+00:00'); await post('/dev/run', { fn: 'keepWarm' }); await post('/dev/run', { fn: 'keepWarm' });
+  const cg = chases(await pushesSince(p0));
+  ok(cg.length === 1 && to(cg, hasId).length === 1 && cg[0].body.headings.en === '📅 1 no-show still to message' &&
+    cg[0].body.contents.en === 'Kofi didn\'t come today and hasn\'t had "sorry we missed you" yet. Tap to message them and rebook.' && /\?c=bookmiss$/.test(cg[0].body.web_url),
+    '16:00: Hasini "📅 1 no-show still to message" (Kofi); Fiza, who messaged Ivy, hears nothing; once, nothing to the office');
   const kre = await api(hasini, 'saveBooking', { booking: { rebook_of: kofi.id, first_name: 'Kofi', last_name: 'Mensah', mobile: '07700900502', slot_date: '2026-11-11', source: 'Referral' } });
   const ire = await api(jess, 'saveBooking', { booking: { rebook_of: ivy.id, first_name: 'Ivy', last_name: 'Cole', mobile: '07700900506', slot_date: '2026-11-11', source: 'Indeed' } });
   const ire2 = await api(fiza, 'saveBooking', { booking: { id: ire.id, first_name: 'Ivy', last_name: 'Cole', mobile: '07700900506', slot_date: '2026-11-12' } });
@@ -866,6 +918,17 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   ok(kre.booked_by === 'Hasini Perera' && kre.company === 'JUSS' && kre.ba === 'TRUE' && hl.find(b => b.id === kofi.id).status === 'no_show' && hl.length === 2 &&
     ire.booked_by === 'Fiza Iqbal' && ire.ba === 'TRUE' && ire.account === 'Skye Promotions' && ire.company === 'LINK' && ire2.slot_date === '2026-11-12' && ire2.account === 'Skye Promotions',
     'Hasini rebooks Kofi for Wednesday: still hers, the missed one stays a no-show; Ivy rebooked by Jess is still Fiza\'s, with her account (Skye Promotions), and Fiza can move her');
+  // Friday's roundup: a BA's own bookings for the week; the admins' show-up card keeps the office's numbers and has a table for the BAs
+  p0 = (await getJson('/dev/pushes')).length;
+  await setTime('2026-11-13T15:05:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
+  const fri = await pushesSince(p0), fw = to(fri, fizaId).find(x => /^🏁 Week roundup/.test(x.body.headings.en)), hw = to(fri, hasId).find(x => /^📅 Your bookings this week/.test(x.body.headings.en));
+  ok(fw && /\n📅 Booked in the app: 4 · came 1 \(25%\) · 2 no-shows not rebooked: Tom, Ivy$/.test(fw.body.contents.en) &&
+    hw && hw.body.headings.en === '📅 Your bookings this week: 2 booked · 0 came' && hw.body.contents.en === '📅 Booked in the app: 2 · came 0 (0%) · 1 no-show not rebooked: Kofi',
+    'Friday 15:00: Fiza\'s week roundup ends "📅 Booked in the app: 4 · came 1 (25%) · 2 no-shows not rebooked: Tom, Ivy"; Hasini (nobody came) gets "📅 Your bookings this week: 2 booked · 0 came"');
+  const bsu = (await api(satpal, 'payReport', {})).showup;
+  ok(bsu.booked === 0 && !bsu.rows.some(r => /Fiza|Hasini/.test(r.name)) && bsu.ba.booked === 6 && bsu.ba.came === 1 &&
+    JSON.stringify(bsu.ba.rows.map(r => [r.name, r.booked, r.came])) === '[["Fiza Iqbal",4,1],["Hasini Perera",2,0]]',
+    'the admins\' show-up card: the office\'s numbers don\'t count BAs\' bookings (0 that week); the BAs have their own table: Fiza 4 booked, 1 came; Hasini 2, 0');
   // Over Christmas her "sorry we missed you" offers the next two open days, not "Monday to Friday"
   await setTime('2026-12-22T09:00:00+00:00');
   const fiza2 = await loginApi('fiza@example.com');

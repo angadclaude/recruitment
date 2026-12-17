@@ -1,4 +1,4 @@
-window.APP_VERSION = '634bf65c';
+window.APP_VERSION = '206dbcb4';
 
 (function () {
 'use strict';
@@ -1213,17 +1213,19 @@ function boot() {
     // From the evening-before briefing / the 10:00 "starters to remind" alert (that one opens the send list too)
     S.openRemind = BOOT.cid === 'remind' && isAdmin(); BOOT.cid = '';
     if (isAdmin() || isBooker()) { S.tab = 'academy'; nav('academy', {}, false); } else { nav(S.tab, {}, false); nav('academy', {}, true); }
-  } else if (BOOT.cid === 'bookrem' || BOOT.cid === 'bookmiss' || BOOT.cid === 'book' || BOOT.cid === 'bookwel') {
+  } else if (BOOT.cid === 'bookrem' || BOOT.cid === 'bookmiss' || BOOT.cid === 'book' || BOOT.cid === 'bookwel' || BOOT.cid === 'bookconf') {
     // From the 18:00 "N to remind for tomorrow" alert (opens the send list) / the 10:30 "N didn't come": the Book Appts tab.
     // bookwel: an old "N of Megan's to welcome" alert still on a lock screen (the welcome was taken out on 30 Nov): just the tab
-    const rem = BOOT.cid === 'bookrem'; BOOT.cid = ''; nav(bookAny() ? 'book' : S.tab, {}, false);
+    // bookconf: a BA's "📨 N confirmations to send" (17 Dec): the tab, and their send list
+    const rem = BOOT.cid === 'bookrem', conf = BOOT.cid === 'bookconf'; BOOT.cid = ''; nav(bookAny() ? 'book' : S.tab, {}, false);
     let tries = 0;
     const open = () => {
       if (S.view !== 'book') return;
       if (!(S.bookings && S.bookings.at)) { if (tries++ < 40) setTimeout(open, 250); return; }
+      if (conf) { if (baUnsent().length) bookConfSheet(); return; }
       // Before the presentation (the morning alert after the 08:45 pull, or last night's tapped late) it's today's list
       const early = londonNow().slice(11, 16) < bookCfg().time;
-      const next = bookings().filter(b => b.status === 'booked' && (early ? b.slot_date >= S.me.today : b.slot_date > S.me.today)).map(b => b.slot_date).sort()[0];
+      const next = bookShown().filter(b => b.status === 'booked' && (early ? b.slot_date >= S.me.today : b.slot_date > S.me.today)).map(b => b.slot_date).sort()[0];
       const p = bookPick(); p.mode = 'day'; p.day = rem && next ? next : bookWeekday(S.me.today, 1); p.we = weekEndingOf(p.day); render(true);
       if (rem && next) bookRemindSheet(next);
     };
@@ -2964,7 +2966,7 @@ function msgRebook(c) {
     'Your place is still there: let\'s get you *rebooked*. Which day works for you? 📅\n\n' +
     '– ' + S.me.user.name.split(' ')[0] + ', ' + brandOf(c);
 }
-function paintTabs() { const tb = document.getElementById('tabbar'); if (tb && S.me) setHtml(tb, tabs().map(t => '<button data-tab="' + t[0] + '" class="' + (S.tab === t[0] ? 'on' : '') + '">' + icon(t[0]) + (t[0] === 'chase' && S.chaseN ? '<i class="tbadge">' + chaseBadge() + '</i>' : '') + (t[0] === 'mine' && !isAdmin() && doNow().length ? '<i class="tbadge">' + doNow().length + '</i>' : '') + (t[0] === 'book' && webToCall().length ? '<i class="tbadge">' + webToCall().length + '</i>' : '') + '<span' + (t[1].length > 10 ? ' class="tl"' : '') + '>' + t[1] + '</span></button>').join('')); }
+function paintTabs() { const tb = document.getElementById('tabbar'); if (tb && S.me) setHtml(tb, tabs().map(t => '<button data-tab="' + t[0] + '" class="' + (S.tab === t[0] ? 'on' : '') + '">' + icon(t[0]) + (t[0] === 'chase' && S.chaseN ? '<i class="tbadge">' + chaseBadge() + '</i>' : '') + (t[0] === 'mine' && !isAdmin() && doNow().length ? '<i class="tbadge">' + doNow().length + '</i>' : '') + (t[0] === 'book' && (webToCall().length || baToDo()) ? '<i class="tbadge">' + (webToCall().length || baToDo()) + '</i>' : '') + '<span' + (t[1].length > 10 ? ' class="tl"' : '') + '>' + t[1] + '</span></button>').join('')); }
 /** Make `from` look like `to`, keeping every node that's already right (and its taps / listeners). Rows match by data-id. */
 function morph(from, to, inner) {
   if (!inner) {  // the page itself keeps its own id / classes; only what's inside it changes
@@ -3560,6 +3562,27 @@ function bookAny() { return canBook() || ownBook(); }
 function bookCfg() { return (S.me && S.me.book) || BOOK_DEFAULT; }
 function bookings() { return (S.bookings && S.bookings.items) || []; }
 function bookById(id) { return bookings().filter(b => b.id === id)[0] || null; }
+/** What Book Appts lists and counts. A BA: all of theirs. The booking team: the office's and Megan's only, as before; the BAs' own
+ *  bookings sit in their own folded card under it (Angad, 17 Dec: "Nothing should be passed on back to the support team"), so the
+ *  office's tiles, reminders and PDF mean what they always did. */
+function bookShown() { return canBook() ? bookings().filter(b => !bookBA(b)) : bookings(); }
+function bookBas(from, to) { return canBook() ? bookings().filter(b => bookBA(b) && b.slot_date >= from && b.slot_date <= to).sort((a, b) => a.slot_date.localeCompare(b.slot_date) || bookByName(a, b)) : []; }
+/** The BAs' own bookings for the day or week on screen, folded: look-only for the office (who's expected in the room), nothing to send. */
+function bookBasCard(l, day) {
+  if (!l.length) return '';
+  const o = bookOrder(l), after = l.every(b => bookAfter(b.slot_date)), days = l.map(b => b.slot_date).filter((d, i, a) => a.indexOf(d) === i);
+  return '<details class="card teamoff bkbas" id="bkbas"' + (S.bkBas ? ' open' : '') + '><summary><b>👥 BAs\' own bookings · ' + l.length + '</b><span>' +
+    (after ? o.came.length + ' came' : l.filter(bookOk).length + ' confirmed') + '. They run these themselves: nothing here for the office to send or chase.</span></summary>' +
+    days.map(d => (day ? '' : '<div class="section-h bkdayh"><b>' + h(fmt(d)) + '</b><span>' + l.filter(b => b.slot_date === d).length + ' booked</span></div>') +
+      '<div class="list alist">' + l.filter(b => b.slot_date === d).map(bookRow).join('') + '</div>').join('') + '</details>';
+}
+/** A BA's to-do: confirmations not sent yet (their AI books for them from Indeed, so nothing else tells them), soonest first… */
+function baUnsent() {
+  const t = S.me.today;
+  return ownBook() ? bookings().filter(b => b.status === 'booked' && b.slot_date >= t && !bookMissed(b) && !b.confirm_at).sort((a, b) => a.slot_date.localeCompare(b.slot_date) || bookByName(a, b)) : [];
+}
+/** …and today's who didn't come and haven't had "sorry we missed you": the red number on their Book Appts tab. */
+function baToDo() { return ownBook() ? baUnsent().length + bookings().filter(b => b.status === 'booked' && b.slot_date === S.me.today && bookMissed(b) && !b.missed_at).length : 0; }
 function bookName(b) { return (b.first_name + ' ' + (b.last_name || '')).trim(); }
 function bookCo(b) { return b.company === 'LINK' ? 'LINK' : 'JUSS'; }
 /** Booked by a BA (a booker or presenter) for themselves (17 Dec 2026): their own wording, the Indeed account's name, 9:45, 22:00. */
@@ -3806,12 +3829,16 @@ function viewBook(quiet) {
   const d = want(weekEndingOf(S.me.today));  // the week's bundle brings the bookings, and keeps them fresh
   const p = bookPick();
   const page = paint('Book Appts', webCard() + '<div class="card bookcard"><button class="btn block" id="bookNew">📅 Book a presentation</button>' +
-      '<p class="hint" style="margin:8px 2px 0">Just booked someone on the phone? Tap here: their confirmation is ready to send on WhatsApp, signed by you.</p>' + bookHyLine() + '</div>' +
+      '<p class="hint" style="margin:8px 2px 0">Just booked someone on the phone? Tap here: their confirmation is ready to send on WhatsApp, signed by you.</p>' + bookHyLine() +
+      // A BA's: the confirmations still to send, one after another (their AI books for them, so these wait for their tap)
+      (baUnsent().length ? '<button class="btn wa block" id="bkconfs" style="margin-top:10px">📨 Send ' + baUnsent().length + ' confirmation' + (baUnsent().length === 1 ? '' : 's') + '</button>' : '') + '</div>' +
     '<div class="chips bkmode">' + [['day', 'Day'], ['week', 'Week']].map(m => '<button type="button" class="chip' + (p.mode === m[0] ? ' on' : '') + '" data-bkmode="' + m[0] + '">' + m[1] + '</button>').join('') + '</div>' +
     (d || S.bookings ? (p.mode === 'week' ? bookWeekHtml(p.we) : bookDayHtml(p.day)) : skeleton(3)) +
     '<p class="hint">⏳ Not confirmed yet turns ✅ Confirmed by itself when they tap CONFIRM in your message. Said yes on WhatsApp instead? Tap "Mark as confirmed". ' +
       'Booked here = the confirmation, the ' + h(own ? bookCfg().baRemind || '22:00' : '18:00') + ' reminder the ' + (own ? 'night' : 'evening') + ' before, "didn\'t come" at ' + h(bookCfg().missed) + ', and check-in knows who booked them. ' +
-      (own ? 'Only you see the people you book here, and they\'re yours when they check in (whatever name they pick). ' :
+      (own ? 'Only you see the people you book here, and they\'re yours when they check in (whatever name they pick). ' +
+        'Your alerts: 📨 a confirmation waiting, ' + h(bookCfg().baRemind || '22:00') + ' tomorrow\'s reminders, ' + h(bookCfg().baMorning || '08:00') + ' today\'s list, ' + h(bookCfg().missed) + ' who didn\'t come, ' +
+        h(bookCfg().baChase || '16:00') + ' anyone still to message. ' :
       '🤖 Hyrre\'s come in at 08:45 and 15:45: Hyrre sends their confirmation and texts, and 📲 our reminder goes to them too, signed ' +
         h(bookSigner({ booked_by: bookCfg().hyrreBy || 'Megan Hyrre' })) + (bookCfg().hyrreSender && !bookCfg().hyrreManager ? ' from the office phone' : '') + ' ' +
       '(18:00 the evening before, or after the 08:45 pull). ') + 'Tap a name for their booking.</p>', quiet);
@@ -3857,26 +3884,26 @@ function bookPdfBtn(we) { return '<button class="btn ghost block bkpdf" data-bkp
 /** One day: ‹ › a weekday at a time, how it stands, everyone booked for it. */
 function bookDayHtml(day) {
   const cfg = bookCfg(), r = bookRange(), n = bookDaysTo(day);
-  const l = bookings().filter(b => b.slot_date === day).sort(bookByName), o = bookOrder(l), after = bookAfter(day);
+  const l = bookShown().filter(b => b.slot_date === day).sort(bookByName), o = bookOrder(l), after = bookAfter(day), bas = bookBasCard(bookBas(day, day), day);
   const prev = bookWeekday(addDays(day, -1), -1), next = bookWeekday(addDays(day, 1), 1);
   const lbl = n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : n > 0 ? 'Coming up' : 'Looking back';
   const nav = '<div class="seg-nav bknav"><div class="lbl"><span>' + lbl + ' · ' + h(fmt12(cfg.time)) + '</span><b>' + h(fmtLong(day)) + '</b></div>' +
     '<button class="iconbtn" id="bkprev" aria-label="Previous day"' + (prev < r.from ? ' disabled' : '') + '>‹</button>' +
     '<button class="iconbtn" id="bknext" aria-label="Next day"' + (next > r.to ? ' disabled' : '') + '>›</button></div>';
-  if (!l.length) return nav + bookPdfBtn(weekEndingOf(day)) + empty('📅', 'Nobody booked for ' + h(fmtLong(day)) + (after ? '.' : ' yet.'));
+  if (!l.length) return nav + bookPdfBtn(weekEndingOf(day)) + empty('📅', 'Nobody booked for ' + h(fmtLong(day)) + (after ? '.' : ' yet.')) + bas;
   const unconf = o.due.filter(b => !bookOk(b)).length, unsent = o.due.filter(b => !b.confirm_at && !bookHy(b)).length;
   return nav + bookPdfBtn(weekEndingOf(day)) + (after ? kpis([[l.length, 'Booked'], [o.came.length, 'Came'], [o.missed.length, 'Didn\'t come', o.missed.length > 0], [Math.round(o.came.length / l.length * 100) + '%', 'Show-up']])
       : kpis([[l.length, 'Booked'], [l.filter(bookOk).length, 'Confirmed'], [unconf, 'Not confirmed', unconf > 0], [unsent, 'Not sent', unsent > 0]])) +
-    bookRemBtn(day, o) + '<div class="list alist">' + o.due.concat(o.missed, o.came).map(bookRow).join('') + '</div>';
+    bookRemBtn(day, o) + '<div class="list alist">' + o.due.concat(o.missed, o.came).map(bookRow).join('') + '</div>' + bas;
 }
 /** The whole week in one go, a day at a time (‹ › a week at a time, like All). */
 function bookWeekHtml(we) {
   const today = S.me.today, r = bookRange(), mon = addDays(we, -6);
-  const l = bookings().filter(b => b.slot_date >= mon && b.slot_date <= we);
+  const l = bookShown().filter(b => b.slot_date >= mon && b.slot_date <= we), bas = bookBasCard(bookBas(mon, we));
   const nav = '<div class="seg-nav bknav"><div class="lbl"><span>' + (we === weekEndingOf(today) ? 'This week · ending' : 'Week ending') + '</span><b>' + h(fmt(we)) + '</b></div>' +
     '<button class="iconbtn" id="bkwprev" aria-label="Previous week"' + (addDays(we, -7) < weekEndingOf(r.from) ? ' disabled' : '') + '>‹</button>' +
     '<button class="iconbtn" id="bkwnext" aria-label="Next week"' + (addDays(we, 1) > r.to ? ' disabled' : '') + '>›</button></div>';
-  if (!l.length) return nav + bookPdfBtn(we) + empty('📅', 'Nobody booked for this week yet.');
+  if (!l.length) return nav + bookPdfBtn(we) + empty('📅', 'Nobody booked for this week yet.') + bas;
   const all = bookOrder(l);
   return nav + bookPdfBtn(we) + kpis([[l.length, 'Booked'], [l.filter(bookOk).length, 'Confirmed'], [all.came.length, 'Came'], [all.missed.length, 'Didn\'t come', all.missed.length > 0]]) +
     [0, 1, 2, 3, 4].map(i => addDays(mon, i)).map(day => {
@@ -3887,7 +3914,7 @@ function bookWeekHtml(we) {
       return '<div class="section-h bkdayh"><b data-bkday="' + day + '">' + h(fmt(day)) + (n === 0 ? ' · today' : n === 1 ? ' · tomorrow' : '') + '</b><span>' + dl.length + ' booked · ' +
           (bookAfter(day) ? o.came.length + ' came' : dl.filter(bookOk).length + ' confirmed') + '</span></div>' + (rem ? '<div class="bkremw">' + rem + '</div>' : '') +
         '<div class="list alist">' + o.due.concat(o.missed, o.came).map(bookRow).join('') + '</div>';
-    }).join('');
+    }).join('') + bas;
 }
 /** Where a booking stands: ⏳ Not confirmed yet or ✅ Confirmed. yes: with the "Mark as confirmed" button (they said yes on WhatsApp). */
 function bookPills(b, yes) {
@@ -3915,6 +3942,8 @@ function bookRow(b) {
 }
 function bindBookings(root) {
   const nb = root.querySelector('#bookNew'); if (nb) nb.onclick = () => bookForm({});
+  const cf = root.querySelector('#bkconfs'); if (cf) cf.onclick = () => bookConfSheet();
+  const fold = root.querySelector('#bkbas'); if (fold) fold.ontoggle = () => { S.bkBas = fold.open; };
   const p = bookPick(), on = (id, fn) => { const el = root.querySelector('#' + id); if (el) el.onclick = fn; };
   const day = d => { p.day = d; p.we = weekEndingOf(d); render(); };
   on('bkprev', () => day(bookWeekday(addDays(p.day, -1), -1)));
@@ -4047,10 +4076,28 @@ function bookSendSheet(b, kind) {
     const s = back.querySelector('#bksent'); if (s) s.innerHTML = '<span class="pill green">✓ Sent by you · ' + h(londonNow().slice(11, 16)) + '</span>';
   }, 300)));
 }
+/** A BA's confirmations still to send, one after another (the "📨 N confirmations to send" alert opens it): their AI books for them
+ *  from Indeed, and sending is their own tap. */
+function bookConfSheet() {
+  const items = baUnsent();
+  if (!items.length) return toast('Every confirmation has been sent ✅');
+  const sent = b => '<span class="pill green">✓ Sent ' + h(String(b.confirm_at).slice(11, 16)) + '</span>';
+  const prog = () => items.filter(x => (bookById(x.id) || x).confirm_at).length + ' of ' + items.length + ' sent';
+  const back = bookSheetOpen('Confirmations to send',
+    '<div class="sheet-h"><div><div class="label muted">Booked in, not told yet</div><div class="display">📨 Confirmations</div></div></div>' +
+    '<p class="hint" style="margin-top:-6px"><b id="bkprog">' + prog() + '</b>. Signed by you. Tap send, come back, next one.</p>' + deskPasteNote() +
+    '<p class="hint bkcardtip" style="margin-top:-4px">' + BOOK_CARD_TIP + '</p>' +
+    '<div class="list">' + items.map(b => '<div class="trow"><span class="av co-' + bookCo(b) + '">' + h(initials(bookName(b))) + '</span><div class="main"><div class="name">' + h(bookName(b)) + '</div>' +
+      '<div class="sub">' + h(fmt(b.slot_date)) + (b.account ? ' · ' + h(b.account) : '') + '</div></div>' + bookSend(b, 'confirm') + '</div>').join('') + '</div>' +
+    '<button class="btn ghost block" id="bkdone" style="margin-top:14px">Done</button>');
+  back.querySelectorAll('[data-bks]').forEach(a => a.addEventListener('click', () => {
+    setTimeout(() => { const b = bookById(a.dataset.bks); if (!b) return; (a.closest('.tsend') || a).outerHTML = sent(b); back.querySelector('#bkprog').textContent = prog(); }, 300);  // after WhatsApp / Messages has opened
+  }));
+}
 /** Reminders for one day, one after another: tap send, WhatsApp opens with it ready (signed by you), come back, next one. */
 function bookRemindSheet(date) {
   // Hyrre's too (Angad, 30 Oct), signed by whoever booked them: Megan for hers
-  const day = bookings().filter(b => b.slot_date === date && b.status === 'booked').sort((a, b) => bookName(a).localeCompare(bookName(b)));
+  const day = bookShown().filter(b => b.slot_date === date && b.status === 'booked').sort((a, b) => bookName(a).localeCompare(bookName(b)));
   const items = day.filter(bookCanSend), bas = day.filter(bookBaOther).length, office = day.length - items.length - bas;  // Megan's: the office phone's (Angad, 9 Nov); a BA's: their own phone's
   if (!items.length) return toast(office ? officeNote() : bas ? 'The BAs send their own ' + bas + ' from their phones' : 'Nobody to remind for ' + fmtLong(date));
   const n = bookDaysTo(date), reminded = bookReminded, hy = items.some(b => bookHy(b) || bookSigner(b) !== S.me.user.name);  // Megan's rebooked here too
@@ -4215,7 +4262,7 @@ function webCloseSheet(id, why, btn) {
 }
 /** Appts Attended (admins): of the people booked after a call, how many came, by who booked them and where they applied. */
 function showupCard(s) {
-  if (!s || !(s.booked || (s.bySource && s.bySource.four.booked))) return '';
+  if (!s || !(s.booked || (s.bySource && s.bySource.four.booked) || (s.ba && s.ba.booked))) return '';
   const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '–';
   // By where they applied (Angad, 12 Nov): booked, came and show-up for this week and the last 4 weeks; each column adds up to "All"
   const bs = s.bySource, now = !!bs && addDays(bs.to, 2) === weekEndingOf(S.me.today);
@@ -4231,8 +4278,13 @@ function showupCard(s) {
           '<tr class="tot"><td>All</td>' + cells(s, '') + cells(bs.four, 'g2') + '</tr></table>'
         // a phone's older copy of the week (before 12 Nov): the week only
         : s.sources.map(x => '<div class="su-src"><div class="su-l"><span><b>' + h(x.source) + '</b> · ' + x.booked + ' booked → ' + x.came + ' came</span><b>' + pct(x.came, x.booked) + '</b></div>' +
-          '<div class="bar"><i style="width:' + (x.booked ? Math.round(x.came / x.booked * 100) : 0) + '%"></i></div></div>').join('')) + '</div>' +
+          '<div class="bar"><i style="width:' + (x.booked ? Math.round(x.came / x.booked * 100) : 0) + '%"></i></div></div>').join('')) +
+      // The BAs' own bookings (17 Dec), by BA: their own table, never in the office's numbers above
+      (s.ba && s.ba.booked ? '<div class="label muted" style="margin:14px 0 2px">👥 BAs\' own bookings · ' + s.ba.came + ' of ' + s.ba.booked + ' came · ' + pct(s.ba.came, s.ba.booked) + '</div>' +
+        '<table class="sutab suba"><tr><th>BA</th><th>Booked</th><th>Came</th><th>Show-up</th></tr>' +
+        s.ba.rows.map(r => '<tr><td>' + h(r.name) + '</td><td>' + r.booked + '</td><td>' + r.came + '</td><td><b>' + pct(r.came, r.booked) + '</b></td></tr>').join('') + '</table>' : '') + '</div>' +
     '<p class="hint">Booked from the app after a call, or in Hyrre (Megan Hyrre, or by hand there), Mon–Fri. Today\'s count once ' + h(bookCfg().missed) + ' has passed. Cancelled bookings are left out.' +
+      (s.ba && s.ba.booked ? ' The BAs\' own bookings are in their own table, not in the numbers above it.' : '') +
       (bs ? ' Where they applied: most came first; the 4 weeks are ' + h(fmt(bs.from)) + ' to ' + h(fmt(bs.to)) + ', this week and the three before it.' : '') + '</p>';
 }
 
@@ -4697,7 +4749,7 @@ function pdfTally(l, key) {
 function bookPdfName(we) { return 'Booked Appointments w-e ' + we.slice(8, 10) + '.' + we.slice(5, 7) + '.' + we.slice(0, 4); }
 /** Everyone booked into a presentation that week, a table per day: confirmed or not, and who came. */
 function bookPdf(we) {
-  const mon = addDays(we, -6), l = bookings().filter(b => b.slot_date >= mon && b.slot_date <= we), all = bookOrder(l), first = n => String(n || '').split(' ')[0];
+  const mon = addDays(we, -6), l = bookShown().filter(b => b.slot_date >= mon && b.slot_date <= we), all = bookOrder(l), first = n => String(n || '').split(' ')[0];
   const conf = l.filter(bookOk).length, happened = all.came.length + all.missed.length;
   const confirmed = b => b.confirmed_at ? [b.confirmed_by === 'CONFIRM' ? 'Tapped CONFIRM' : 'Replied YES', 'green'] : bookHy(b) ? ['No (approved in Hyrre)', 'amber', true]
     : b.confirm_at ? ['No', 'amber', true] : ['Not sent', 'red', true];
