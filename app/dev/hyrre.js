@@ -109,8 +109,10 @@ const FIRST = [
   ok(!(await api(angad, 'listUsers')).users.some(u => u.id === meganId) && /can't be edited/.test(await refused(angad, 'saveUser', { user: { id: meganId, name: 'X', company: 'JUSS', roles: ['booker'], active: true } })) &&
     /can't be deleted/.test(await refused(angad, 'deleteUser', { id: meganId })), 'Megan Hyrre isn\'t on the Team list and can\'t be edited, switched on or deleted');
   const me = await api(rubal, 'me');
-  ok(me.book.hyrre && me.book.hyrre.approved === 7 && me.book.hyrreBy === 'Megan Hyrre' && !(await api(satpal, 'me')).book.hyrre,
-    'Book Appts knows the last pull (7 approved, when) for the booking team only');
+  const meSat = await api(satpal, 'me'), satB = await api(satpal, 'bundle', {});
+  ok(me.book.hyrre && me.book.hyrre.approved === 7 && me.book.hyrreBy === 'Megan Hyrre' && meSat.bookView && meSat.book.hyrre && meSat.book.hyrre.approved === 7 &&
+    satB.bookings.filter(b => b.hyrre_id).length === 7 && satB.bookings.length === (await api(rubal, 'bundle', {})).bookings.length,
+    'Book Appts knows the last pull (7 approved, when) for the booking team, and for Satpal, who\'s named to look (Angad, 17 Dec): he\'s sent Megan\'s 7 too');
   ok(/comes from Hyrre/.test(await refused(rubal, 'saveBooking', { booking: Object.assign({}, aisha, { slot_date: '2026-10-28' }) })) &&
     /comes from Hyrre/.test(await refused(rubal, 'bookingAction', { id: aisha.id, act: 'cancel' })) &&
     /comes from Hyrre/.test(await refused(rubal, 'bookingAction', { id: aisha.id, act: 'sent', kind: 'confirm', via: 'whatsapp' })) &&

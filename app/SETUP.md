@@ -144,6 +144,8 @@ Applicants from Teamtailor are called by **Jess, Rubal or Angad** (`BOOK_TEAM` i
 5. **Didn't come (10:30):** their row turns red with **💬 Sorry we missed you** and **📅 Rebook**. Rebook makes a new booking; the missed one stays a no-show.
 6. **Tap any name** (also someone booked on another device) for the booking: mobile, who booked them, every message sent (who, when, how), **Change the day**, or **Cancel this booking**.
 
+**Who sees how the Indeed and Hyrre appointments stand (17 Dec):** Angad, Rubal, Jess and Satpal. Angad, Rubal and Jess book, so they have Book Appts already. **Satpal's login has Book Appts to look at only** (the tab next to Appts Attended; to make room, his own candidates, **Mine**, are now under his initials, top right → **📞 My candidates**, where his Team already is): the same day and week pages, with the table under the tiles (🔎 Indeed · 🤖 Hyrre · 🏢 Other: booked, confirmed, came, didn't come, show-up), each person's status, and Hyrre's last pull. Nothing on it books, sends or changes anything, and no booking alerts go to him. Renzy sees it too (she works Book Appts every day).
+
 **Show-up** (admins, Appts Attended): booked vs came this week, by who booked them, and by where they applied (Job Ad #1, Hirematic, Teamtailor…) for **this week and the last 4 weeks**, most came first, with an **All** row that matches the card's total. Today's count starts at 10:30. Cancelled bookings are left out.
 
 **GDPR:** a booking's notes go after 12 weeks; the whole booking is deleted after 6 months, like everything else.
