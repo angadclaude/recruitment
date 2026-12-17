@@ -497,6 +497,100 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
     'from 16 Dec: a new Indeed booking from Angad\'s login is Jess\'s as it\'s made, his Teamtailor one stays his, Rubal\'s own Indeed booking stays hers; the app is told Jess\'s appointments go on the bulletins from Mon 14 Dec');
   await post('/dev/run', { fn: 'keepWarm' });
   ok((await credLogs()).length === 2, 'the move runs once only');
+
+  console.log('Bell sheets: nobody goes on until FR, HF or TMM is tapped, and the Modern Milkman has its own (Angad, 17 Dec 2026)');
+  // Two JUSS starters went on the HF bell sheet on their company's default and were moved to The Modern Milkman two days later, so
+  // the admins were told to clear them from it. From Day 1 Mon 21 Dec: held until someone taps where they go, then onto that sheet
+  const samU = await userAt('Samuel Adedayo'), pHead = p => p.body.headings.en, pText = p => p.body.contents.en;
+  const bellPush = async n => (await getJson('/dev/pushes')).slice(n).filter(p => /^🔔/.test(pHead(p)));
+  const bellDue = async () => (await post('/dev/run', { fn: 'bellDue' })).out;
+  const bellGo = async () => (await post('/dev/bell', { fake: {} })).out;  // the 5-minute step, with Google's side answering "added"
+  await post('/dev/props', { ONESIGNAL_APP_ID: 'test-app', ONESIGNAL_API_KEY: 'test-key' });  // phone alerts on, so each one can be read
+  const nAdmins = (await api(ang2, 'listUsers')).users.filter(x => (x.active === true || x.active === 'TRUE') && x.roles.indexOf('admin') >= 0 && x.email).length;
+  await post('/dev/eval', { js: `(() => { [['bell1', 'Bella Hold', 'JUSS', '${samU.id}', 'Samuel Adedayo'], ['bell2', 'Bruno Hold', 'LINK', '${moNow.id}', 'Monish Somalai'], ['bell3', 'Tara Milk', 'JUSS', '${samU.id}', 'Samuel Adedayo']]
+    .forEach((x, i) => appendRow('Candidates', { id: x[0], created_at: '2026-12-16 09:50', attended_date: '2026-12-16', week_ending: '2026-12-20', full_name: x[1], mobile: '0770090098' + i, booker_id: x[3], booker_name: x[4],
+      company: x[2], over18: 'Yes', rtw: 'British or Irish citizen', outcome: 'Academy booked', academy_date: '2026-12-21', day1_status: 'arrived' }));
+    delete MEMO.Candidates; return 1; })()` });
+  await setTime('2026-12-22T15:00:00+00:00');
+  const BWE = '2026-12-27', bRows = (await api(ang2, 'availWeek', { weekEnding: BWE })).rows;
+  for (const r of bRows) await api(ang2, 'saveAvail', { id: r.id, w1: 'IIIII--', w2: '-------', driver: '' });
+  await api(ang2, 'setBellSheets', { links: { FR: 'frBellSheetForTheTests000001', HF: 'hfBellSheetForTheTests000002' } });
+  const meTap = await api(ang2, 'me', {});
+  await setTime('2026-12-22T18:05:00+00:00');
+  let b0 = (await getJson('/dev/pushes')).length;
+  const dueHeld = await bellDue(), heldP = await bellPush(b0);
+  b0 = (await getJson('/dev/pushes')).length; await bellDue();
+  const heldAgain = await bellPush(b0), cardHeld = (await api(ang2, 'availWeek', { weekEnding: BWE })).bell;
+  ok(bRows.length === 3 && bRows.every(r => r.campaign_set === false) && meTap.bellTapFrom === BWE && dueHeld === null && heldP.length === nAdmins &&
+    pHead(heldP[0]) === '🔔 Bell sheets: 3 starters waiting for a campaign' &&
+    pText(heldP[0]) === 'BELLA HOLD, BRUNO HOLD, TARA MILK have their Week 1 days in, but nobody has tapped FR, HF or TMM on their Day 1 row. Tap it and they go on the right bell sheet within 5 minutes.' &&
+    /\?c=academy$/.test(heldP[0].body.web_url) && !heldAgain.length && cardHeld.held.join() === 'Bella Hold,Bruno Hold,Tara Milk' && cardHeld.sheets.map(x => x.key).join() === 'FR,HF,TMM',
+    'Tuesday 18:05, their days are in but nobody has tapped FR, HF or TMM: nobody goes on a bell sheet (not on their company\'s default), the admins hear once "' + (heldP[0] ? pHead(heldP[0]) : 'none') + '", and the bell card names who\'s waiting');
+  // On the Day 1 list: nothing is lit for them, their company's default shows as "HF?" / "FR?", and the day says who to place
+  const br2 = await chromium.launch(), errs2 = require('./watch').watch(br2), cx2 = await br2.newContext(PHONE);
+  await cx2.clock.setSystemTime(new Date(Date.now() + CLOCK_OFF));
+  await cx2.addInitScript(t => { try { if (!localStorage.getItem('lr_tok')) localStorage.setItem('lr_tok', JSON.stringify(t)); } catch (e) {} }, ang2);
+  const p2 = await cx2.newPage();
+  await p2.goto(APP + 'index.html?c=academy'); await p2.waitForSelector('#d1prev');
+  await p2.click('#d1prev'); await p2.waitForSelector('.trow[data-cand="bell1"]');  // Tuesday evening the tab opens on next week: back to this one
+  const sw = id => p2.$eval('.trow[data-cand="' + id + '"] .campsw', e => (e.classList.contains('unset') ? 'unset ' : '') + [...e.querySelectorAll('button')].map(b => b.textContent + (b.classList.contains('on') ? '*' : '')).join(' '));
+  const sw0 = [await sw('bell1'), await sw('bell2'), await sw('bell3')].join(' | '), place0 = (await p2.innerText('.d1place')).replace(/\s+/g, ' ').trim();
+  // One tap each: Bella on her company's default (HF, a tap on the one shown as "HF?"), Bruno on his (FR)
+  await p2.click('.trow[data-cand="bell1"] .campsw [data-camp="HF"]');
+  await p2.waitForFunction(() => /Bella → HF/.test((document.getElementById('toast') || {}).textContent || ''), null, { timeout: 8000 });
+  const sw1 = await sw('bell1'), place1 = (await p2.innerText('.d1place')).replace(/\s+/g, ' ').trim();
+  await p2.screenshot({ path: path.join(SHOTS, 'bell-held-day1.png') });
+  ok(sw0 === 'unset FR HF? TMM | unset FR? HF TMM | unset FR HF? TMM' && place0 === '👆 3 not placed yet: Bella, Tara, Bruno. Tap FR, HF or TMM on their row. Nobody goes on a bell sheet until it\'s tapped.' &&
+    sw1 === 'FR HF* TMM' && /^👆 2 not placed yet: Tara, Bruno\./.test(place1) && (await api(ang2, 'getCandidate', { id: 'bell1' })).campaign === 'HF',
+    'the Day 1 list shows who isn\'t placed: nothing lit, "' + sw0.split(' | ')[0] + '", and "' + place0.slice(0, 40) + '…"; one tap on HF? saves it (' + sw1 + ') and the note counts down');
+  await p2.goto(APP + 'index.html?c=avail'); await p2.waitForSelector('.avbell');
+  const bellCard = (await p2.innerText('.avbell')).replace(/\s+/g, ' ');
+  await p2.click('#avbellset'); await p2.waitForSelector('#bsTMM');
+  const bsLabels = (await p2.$$eval('#bsf label.q', l => l.map(x => x.textContent))).join(' | ');
+  await p2.click('#bscancel'); await p2.waitForSelector('#bsTMM', { state: 'detached' });
+  ok(/TMM bell sheet: no link yet/.test(bellCard) && /⏳ Waiting for a campaign: Bruno Hold, Tara Milk\. Tap FR, HF or TMM on their Day 1 row/.test(bellCard) &&
+    /TMM → TMM bell sheet\. Nobody goes on until FR, HF or TMM has been tapped on their Day 1 row\./.test(bellCard) &&
+    bsLabels === 'FR (Fundraising): LINK FR bell sheet | HF (HelloFresh): JUSS HF bell sheet | TMM (The Modern Milkman): TMM bell sheet',
+    'the bell sheets card names who\'s waiting and the rule, and Change the links has a third box, for the Modern Milkman\'s sheet');
+  require('./watch').report(errs2); await br2.close();
+  await api(ang2, 'setCampaign', { id: 'bell2', campaign: 'FR' });
+  const dueTap = await bellDue(), onRows = k => (((dueTap || { sheets: [] }).sheets.find(x => x.key === k) || {}).rows || []).map(x => x.name + '|' + x.coach).join();
+  b0 = (await getJson('/dev/pushes')).length;
+  const went = await bellGo(), wentP = (await bellPush(b0)).filter(p => /^🔔 On the bell sheets/.test(pHead(p))), stillHeld = (await api(ang2, 'availWeek', { weekEnding: BWE })).bell;
+  ok(dueTap && dueTap.tab === 'WE 27.12.26' && dueTap.sheets.map(x => x.key).join() === 'FR,HF' && onRows('HF') === 'BELLA HOLD|SAMUEL' && onRows('FR') === 'BRUNO HOLD|MONISH' &&
+    went && wentP.length === nAdmins && pHead(wentP[0]) === '🔔 On the bell sheets: 2 new starters' && stillHeld.held.join() === 'Tara Milk' && await bellDue() === null,
+    'tapped HF and FR: those two go on their sheets within the next run (' + onRows('HF') + ' · ' + onRows('FR') + '); the one nobody has tapped still waits');
+  // Tara is placed on The Modern Milkman. Its sheet isn't linked yet: nothing to go on, and nothing said (she was never on another sheet)
+  await api(ang2, 'setCampaign', { id: 'bell3', campaign: 'TMM' });
+  b0 = (await getJson('/dev/pushes')).length;
+  const dueNoLink = await bellDue(), noLinkP = await bellPush(b0);
+  await api(ang2, 'setBellSheets', { links: { TMM: 'https://docs.google.com/spreadsheets/d/tmmBellSheetForTheTests00003/edit?usp=sharing' } });
+  const dueTmm = await bellDue(); b0 = (await getJson('/dev/pushes')).length;
+  await bellGo();
+  const tmmP = (await bellPush(b0)).filter(p => /^🔔 On the bell sheets/.test(pHead(p))), cardTmm = (await api(ang2, 'availWeek', { weekEnding: BWE })).bell;
+  const bellLog = JSON.parse((await post('/dev/eval', { js: "JSON.stringify(readTable('Log').filter(l => l.action === 'bell sheets').map(l => l.detail).pop())" })).out);
+  ok(dueNoLink === null && !noLinkP.length && dueTmm && dueTmm.sheets.length === 1 && dueTmm.sheets[0].key === 'TMM' && dueTmm.sheets[0].section === 'NEW STARTS' &&
+    dueTmm.sheets[0].rows.map(x => x.name + '|' + x.coach).join() === 'TARA MILK|SAMUEL' && tmmP.length === nAdmins && /^TMM 1: TARA MILK \(SAMUEL\)/.test(pText(tmmP[0])) &&
+    cardTmm.sheets.find(x => x.key === 'TMM').on === 1 && cardTmm.sheets.find(x => x.key === 'TMM').url.includes('tmmBellSheetForTheTests00003') && !cardTmm.held.length &&
+    bellLog === 'FR linked · HF linked · TMM linked' && !/tmmBell/.test(bellLog),
+    'the Modern Milkman has a bell sheet of its own: with its link in, a starter tapped TMM goes under its New Starts ("' + (tmmP[0] ? pText(tmmP[0]).split('\n')[0] : 'none') + '"); the Log says linked, never the link');
+  // Moved after going on (the 17 Dec case): onto the new sheet, and the admins are told to clear the old row, once
+  await api(ang2, 'setCampaign', { id: 'bell1', campaign: 'TMM' });
+  const dueMove = await bellDue(); b0 = (await getJson('/dev/pushes')).length;
+  await bellGo();
+  const moveP = (await bellPush(b0)).filter(p => /^🔔 Bell sheets: moved campaign/.test(pHead(p)));
+  ok(dueMove && dueMove.sheets.map(x => x.key + ':' + x.rows.map(r => r.name).join()).join() === 'TMM:BELLA HOLD' && moveP.length === nAdmins &&
+    pText(moveP[0]).startsWith('BELLA HOLD: clear them from the HF bell sheet') && await bellDue() === null,
+    'moved HF → TMM after going on: onto the TMM sheet too, and the admins hear once to clear the HF row (the app never deletes rows)');
+  // An earlier week's starters are as they were: on their company's default without a tap
+  await post('/dev/eval', { js: `(() => { appendRow('Candidates', { id: 'bell0', created_at: '2026-12-09 09:50', attended_date: '2026-12-09', week_ending: '2026-12-13', full_name: 'Olga Older', mobile: '07700900989', booker_id: '${samU.id}', booker_name: 'Samuel Adedayo',
+    company: 'JUSS', over18: 'Yes', rtw: 'British or Irish citizen', outcome: 'Academy booked', academy_date: '2026-12-14', day1_status: 'arrived' }); delete MEMO.Candidates; return 1; })()` });
+  const oldRow = (await api(ang2, 'availWeek', { weekEnding: '2026-12-20' })).rows.find(r => r.candidate_id === 'bell0');
+  await api(ang2, 'saveAvail', { id: oldRow.id, w1: 'IIIII--', w2: '-------', driver: '' });
+  b0 = (await getJson('/dev/pushes')).length;
+  const dueOld = await bellDue(), oldP = (await bellPush(b0)).filter(p => /waiting for a campaign/.test(pHead(p)));
+  ok(dueOld && dueOld.we === '2026-12-20' && dueOld.sheets.map(x => x.key + ':' + x.rows.map(r => r.name).join()).join() === 'HF:OLGA OLDER' && !oldP.length,
+    'the week before (Day 1 Mon 14 Dec) is as it was: on their company\'s default with no tap, and no "waiting" alert');
   require('./watch').report(pageErrors); passed++;
   console.log('\nALL ' + passed + ' BADGE CHECKS PASSED (' + (process.env.JL_BACKEND === 'pg' ? 'Supabase back end' : 'Google back end') + ')');
   process.exit(0);

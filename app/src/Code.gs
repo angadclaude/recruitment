@@ -116,6 +116,10 @@ const CONFIG = {
   // Christie left on 2 Dec 2026; Renzy from 3 Dec, in her place
   BADGE_TEAM: ['Jess Grace', 'Rubal Oshan', 'Renzy Mendes'],
   AVAIL_REMIND_TIME: '18:00',     // after Tuesday's 2-3pm one-to-ones: done vs missing → admins (all starters) and each coach (their own)
+  // Nobody goes on a bell sheet until their campaign has been tapped on their Day 1 row (Angad, 17 Dec 2026, with three campaigns: two JUSS
+  // starters went on the HF sheet on its company default and were moved to The Modern Milkman two days later). From the Day 1 week ending this
+  // day: Monday 21 Dec's starters are the first.
+  BELL_TAP_FROM: '2026-12-27',
   EMAIL_ALERTS: false,            // true = also email every alert. Push is used when OneSignal keys are set.
   SESSION_DAYS: 30,               // staff stay logged in for this long
   SHEET_ID: '',                   // the data Sheet; only needed if this script isn't opened from the Sheet itself
@@ -1243,6 +1247,7 @@ function me(req, u) {
     recruitTeam: recruitTeam(),
     welcomeFrom: isAdmin(u) ? welcomeFromInfo(u) : null,
     bookTeam: bookTeam(),
+    bellTapFrom: CONFIG.BELL_TAP_FROM,  // from this week ending, a starter's campaign has to be tapped before they go on a bell sheet
     bookOwn: ownBook(u),  // a booker or presenter: their own Book Appts, only the bookings they made (17 Dec)
     badges: canBadge(u),  // Day 1 → 🪪 Badges: the badge team only (Jess, Rubal, Renzy)
     book: { time: CONFIG.BOOK_TIME, co: CONFIG.BOOK_CO, missed: CONFIG.BOOK_MISSED_TIME, sources: BOOK_SOURCES,
@@ -2312,7 +2317,8 @@ function availRows(we) {
       office: r.coach_id === 'office' || isOffice(r.coach_name, r.coach_id),  // "OFFICE" on the poster, else "HASINI - PR"
       grade: r.grade === 'A' ? 'A' : '',  // A = one of the best new starts (Angad, 27 Oct): green, a tap
       has_photo: truthy(r.has_photo), photo_at: r.photo_at || '', photo_hd: truthy(r.photo_hd), updated_at: r.updated_at, updated_by: r.updated_by, manual: !r.candidate_id,
-      said_days: c ? c.q6_days : '', no_longer: !!(c && !still(c)), left: !!(c && c.day1_left_at) };
+      said_days: c ? c.q6_days : '', no_longer: !!(c && !still(c)), left: !!(c && c.day1_left_at),
+      campaign_set: c ? CAMPAIGNS.indexOf(c.campaign) >= 0 : true };  // tapped on Day 1 (or picked when added by hand), not just their company's default
   });
 }
 function availWeek(req, u) {
@@ -2607,7 +2613,8 @@ function availNag(we, today, tag) {
 // coach's together. From AVAIL_REMIND_TIME the day after their Day 1, anyone with Week 1 days in who isn't on yet: Vercel's
 // 5-minute timer asks bellDue, Google writes them (relayBell) and bellDone keeps who went on and tells the admins. The sheets'
 // links are an admin setting on availability (BELL_SHEETS), never in this public file: anyone with a bell sheet's link can open it.
-const BELL = { FR: { section: 'NEW STARTS', name: 'FR bell sheet' }, HF: { section: 'NEW STARTS - SLOUGH', name: 'HF bell sheet' } };
+const BELL = { FR: { section: 'NEW STARTS', name: 'FR bell sheet' }, HF: { section: 'NEW STARTS - SLOUGH', name: 'HF bell sheet' },
+  TMM: { section: 'NEW STARTS', name: 'TMM bell sheet' } };  // The Modern Milkman's ("🥛JMO TMM 🥛 BELL SHEET", Angad 17 Dec): the same layout
 function bellProp(k, dflt) { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(k) || 'null') || dflt; } catch (e) { return dflt; } }
 function bellTab(we) { return 'WE ' + we.slice(8, 10) + '.' + we.slice(5, 7) + '.' + we.slice(2, 4); }
 /** Their row: NAME, COACH (first name), in capitals; OFFICE when there's no coach. */
@@ -2618,36 +2625,57 @@ function bellRow(r) {
 /** Who's due on the bell sheets now (null = nobody, or no links yet). */
 function bellDue() {
   const ids = bellProp('BELL_SHEETS', {});
-  if (!ids.FR && !ids.HF) return null;
+  if (!Object.keys(BELL).some(k => ids[k])) return null;
   const now = nowStr(), stamp = now.slice(0, 10) + ' ' + now.slice(11, 16), at = CONFIG.AVAIL_REMIND_TIME || '18:00', thisWe = weekEnding(now.slice(0, 10));
+  let out = null;
   // This week's cohort, then last week's: a Week 1 filled in the week after still goes on that week's tab
   for (const we of [thisWe, addDays(thisWe, -7)]) {
     if (stamp < addDays(we, -5) + ' ' + at) continue;  // the first of them is due at 18:00 on the Tuesday
     let sent = bellProp('BELL_SENT_' + we, {});
-    // On a sheet, then placed where there's no bell sheet (the Modern Milkman): they go on neither, and the admins clear the old row
-    const off = availRows(we).filter(r => !BELL[r.campaign] && BELL[sent[r.id]]);
+    // On a sheet, then placed where there's no bell sheet (no link for that campaign's): they go on neither, and the admins clear the old row
+    const off = availRows(we).filter(r => !(BELL[r.campaign] && ids[r.campaign]) && BELL[sent[r.id]] && sent[r.id] !== r.campaign);
     if (off.length) sent = bellMovedOff(we, off);
-    // Not on their campaign's sheet yet: new, or switched FR ↔ HF since they went on the other one
-    const due = availRows(we).filter(r => !r.no_longer && /[IO]/.test(r.w1) && sent[r.id] !== r.campaign && stamp >= addDays(r.day1_date, 1) + ' ' + at);
+    const ready = r => !r.no_longer && /[IO]/.test(r.w1) && stamp >= addDays(r.day1_date, 1) + ' ' + at;
+    // Their campaign not tapped yet (BELL_TAP_FROM): held back, and the admins are told who, once
+    const tap = we >= CONFIG.BELL_TAP_FROM;
+    if (tap) bellHeld(we, availRows(we).filter(r => ready(r) && !r.campaign_set && !sent[r.id]));
+    // Not on their campaign's sheet yet: new, or switched campaign since they went on another one
+    const due = availRows(we).filter(r => ready(r) && sent[r.id] !== r.campaign && (!tap || r.campaign_set));
     const sheets = Object.keys(BELL).filter(k => ids[k]).map(k => ({ key: k, id: ids[k], section: BELL[k].section,
       rows: due.filter(r => r.campaign === k).map(bellRow).sort((a, b) => (b.office - a.office) || a.coach.localeCompare(b.coach) || a.name.localeCompare(b.name)) }))
       .filter(x => x.rows.length);
-    if (sheets.length) return { we: we, tab: bellTab(we), sheets: sheets };
+    if (sheets.length && !out) out = { we: we, tab: bellTab(we), sheets: sheets };
   }
-  return null;
+  return out;
 }
-/** Someone on a bell sheet who's now placed where there's none (11 Nov: FR or HF → TMM): kept as off both, saved before the alert
- *  goes, and the admins are told once to clear their old row (the app never deletes rows). */
+/** Starters whose Week 1 days are in but whose campaign nobody has tapped (FR, HF or TMM on their Day 1 row): they wait, and the admins
+ *  hear who, once per person (saved before the alert goes; a new name later is a new alert naming everyone still waiting). */
+function bellHeld(we, held) {
+  if (!held.length) return;
+  const seen = bellProp('BELL_HELD_' + we, []);
+  if (!held.some(r => seen.indexOf(r.id) < 0)) return;
+  withLock(() => {
+    const s = bellProp('BELL_HELD_' + we, []);
+    held.forEach(r => { if (s.indexOf(r.id) < 0) s.push(r.id); });
+    PropertiesService.getScriptProperties().setProperty('BELL_HELD_' + we, JSON.stringify(s));
+  });
+  const names = held.map(r => bellRow(r).name);
+  notify(usersAll().filter(x => truthy(x.active) && isAdmin(x)), '🔔 Bell sheets: ' + plural(held.length, 'starter') + ' waiting for a campaign',
+    names.join(', ') + (held.length === 1 ? ' has' : ' have') + ' their Week 1 days in, but nobody has tapped FR, HF or TMM on their Day 1 row. Tap it and they go on the right bell sheet within 5 minutes.', 'academy');
+}
+/** Someone on a bell sheet who's now placed where no bell sheet is linked (11 Nov: FR or HF → TMM, before it had one): marked as on
+ *  none ('-': they go on their campaign's sheet once its link is added), saved before the alert goes, and the admins are told once to
+ *  clear their old row (the app never deletes rows). */
 function bellMovedOff(we, off) {
   const lines = [];
   const sent = withLock(() => {
     const s = bellProp('BELL_SENT_' + we, {});
-    off.forEach(r => { if (!BELL[s[r.id]]) return; lines.push(bellRow(r).name + ': clear them from the ' + BELL[s[r.id]].name); s[r.id] = r.campaign; });
+    off.forEach(r => { if (!BELL[s[r.id]]) return; lines.push(bellRow(r).name + ': clear them from the ' + BELL[s[r.id]].name); s[r.id] = BELL[r.campaign] ? '-' : r.campaign; });
     PropertiesService.getScriptProperties().setProperty('BELL_SENT_' + we, JSON.stringify(s));
     return s;
   });
   if (lines.length) notify(usersAll().filter(x => truthy(x.active) && isAdmin(x)), '🔔 Bell sheets: moved campaign',
-    lines.join('\n') + '\n(' + bellTab(we) + ', under New Starts. The Modern Milkman has no bell sheet.)', 'avail');
+    lines.join('\n') + '\n(' + bellTab(we) + ', under New Starts. No bell sheet is linked for where they are now: add its link on Availability → 🔔 Bell sheets and they go on it.)', 'avail');
   return sent;
 }
 /** What Google wrote (server/bell.js): keeps who's on, tells the admins who went on and, once each, what's in the way. */
@@ -2692,7 +2720,9 @@ function bellDone(res) {
 /** The bell sheets card on availability (admins): which sheets, how many of the week are on, anything in the way. */
 function bellStatus(we) {
   const ids = bellProp('BELL_SHEETS', {}), sent = bellProp('BELL_SENT_' + we, {}), probs = bellProp('BELL_PROBLEM_' + we, {}), titles = bellProp('BELL_TITLES', {});
-  return { tab: bellTab(we), time: CONFIG.AVAIL_REMIND_TIME || '18:00', sheets: Object.keys(BELL).map(k => ({ key: k, name: BELL[k].name, section: BELL[k].section,
+  // Waiting for a campaign tap (BELL_TAP_FROM): their Week 1 days are in, they're on no sheet, and nobody has tapped FR, HF or TMM
+  const held = we >= CONFIG.BELL_TAP_FROM ? availRows(we).filter(r => !r.no_longer && /[IO]/.test(r.w1) && !r.campaign_set && !sent[r.id]).map(r => r.full_name) : [];
+  return { tab: bellTab(we), time: CONFIG.AVAIL_REMIND_TIME || '18:00', held: held, tapFrom: CONFIG.BELL_TAP_FROM, sheets: Object.keys(BELL).map(k => ({ key: k, name: BELL[k].name, section: BELL[k].section,
     url: ids[k] ? 'https://docs.google.com/spreadsheets/d/' + ids[k] + '/edit' : '', title: ids[k] ? titles[k] || '' : '',
     on: Object.keys(sent).filter(id => sent[id] === k).length, problems: Object.keys(probs).filter(x => x.indexOf(k + ' ') === 0).map(x => probs[x]) })) };
 }
@@ -2708,7 +2738,7 @@ function setBellSheets(req, u) {
     if (!m) delete ids[k];
   });
   PropertiesService.getScriptProperties().setProperty('BELL_SHEETS', JSON.stringify(ids));
-  log(u, 'bell sheets', '', 'FR ' + (ids.FR ? 'linked' : 'none') + ' · HF ' + (ids.HF ? 'linked' : 'none'));
+  log(u, 'bell sheets', '', Object.keys(BELL).map(k => k + ' ' + (ids[k] ? 'linked' : 'none')).join(' · '));
   return bellStatus(weekEnding(todayStr()));
 }
 

@@ -1096,6 +1096,10 @@ img[data-view] { cursor: zoom-in; }
 .campsw button.FR.on { background: #7C247C; color: #fff; }  /* NDCS purple */
 .campsw button.HF.on { background: #7FA82E; color: #fff; }  /* HelloFresh green */
 .campsw button.TMM.on { background: #2A9FD6; color: #fff; }  /* Modern Milkman blue */
+/* Not placed yet (nobody has tapped FR, HF or TMM): nothing lit, a dashed amber edge, their company's default as "HF?" */
+.campsw.unset { border: 1.5px dashed var(--amber); }
+.campsw button.maybe { background: var(--amber-bg); color: var(--amber); }
+.d1place { margin: 0 0 10px; background: var(--amber-bg); color: var(--ink); }
 .pill.camp.FR { background: #7C247C; color: #fff; }
 .pill.camp.HF { background: #7FA82E; color: #fff; }
 .pill.camp.TMM { background: #2A9FD6; color: #fff; }

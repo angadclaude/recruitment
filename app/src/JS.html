@@ -2474,8 +2474,10 @@ function viewAvail(quiet) {
   const bl = d.bell, bell = bl ? '<div class="card tight small avbell"><b>🔔 Bell sheets · ' + h(bl.tab) + '</b>' + bl.sheets.map(x => '<div class="avbl">' +
       (x.url ? '<a href="' + h(x.url) + '" target="_blank" rel="noopener">' + h(x.title || x.name) + '</a>' : '<span class="muted">' + h(x.name) + ': no link yet</span>') +
       ' · ' + (x.on ? x.on + ' on ✓' : 'nobody on yet') + x.problems.map(t => '<div class="avbp">⚠️ ' + h(t) + '</div>').join('') + '</div>').join('') +
+    ((bl.held || []).length ? '<div class="avbp avheld">⏳ Waiting for a campaign: ' + h(bl.held.join(', ')) + '. Tap FR, HF or TMM on their Day 1 row and they go on within 5 minutes.</div>' : '') +
     '<p class="muted" style="margin:6px 0 0">Each starter goes under New Starts (name and coach in capitals, OFFICE if there\'s no coach) by themselves, from ' + h(bl.time) +
-      ' the day after their Day 1, once their Week 1 days are in. FR → FR bell sheet, HF → HF bell sheet. You get an alert.</p>' +
+      ' the day after their Day 1, once their Week 1 days are in. FR → FR bell sheet, HF → HF bell sheet, TMM → TMM bell sheet.' +
+      (bl.tapFrom && we >= bl.tapFrom ? ' Nobody goes on until FR, HF or TMM has been tapped on their Day 1 row.' : '') + ' You get an alert.</p>' +
     '<button type="button" class="linkbtn" id="avbellset">🔗 ' + (bl.sheets.some(x => x.url) ? 'Change the links' : 'Add the bell sheets\' links') + '</button></div>' : '';
   const page = paint(title, top + strip + warn + tools + gone +
     (rows.length ? group('HF', 'HelloFresh') + group('FR', 'Fundraising') + group('TMM', 'The Modern Milkman') : empty('🗓️', we > addDays(thisWe, -7) && we >= thisWe ? 'Nobody\'s started this week yet. Starters appear here when they\'re ticked Arrived on Day 1.' : 'Nobody started that week.')) + bell +
@@ -2514,7 +2516,7 @@ function bellLinksSheet(we, bl) {
   back.innerHTML = '<div class="sheet" role="dialog" aria-label="Bell sheets"><div class="grab"></div>' +
     '<div class="sheet-h"><div style="min-width:0"><div class="label muted">New starters go on by themselves</div><div class="display">🔔 Bell sheets</div></div></div>' +
     '<div id="bsf"><p class="small muted" style="margin:0 0 6px">Open each bell sheet in Google Sheets, tap <b>Share → Copy link</b>, and paste it here. A new sheet next year? Paste its link here instead.</p>' +
-    bl.sheets.map(x => '<label class="q">' + (x.key === 'FR' ? 'FR (Fundraising): LINK FR bell sheet' : 'HF (HelloFresh): JUSS HF bell sheet') + '</label>' +
+    bl.sheets.map(x => '<label class="q">' + ({ FR: 'FR (Fundraising): LINK FR bell sheet', HF: 'HF (HelloFresh): JUSS HF bell sheet', TMM: 'TMM (The Modern Milkman): TMM bell sheet' }[x.key] || h(x.name)) + '</label>' +
       '<input type="url" id="bs' + x.key + '" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/…" value="' + h(x.url) + '">').join('') +
     '<div id="bserr"></div><button class="btn block" id="bssave" style="margin-top:14px">Save</button><button class="btn ghost block" id="bscancel" style="margin-top:8px">Cancel</button></div></div>';
   document.body.appendChild(back);
@@ -3216,6 +3218,9 @@ function d1Order(list) {
 function d1Grp(c) { return !c.booker_name ? 'No booker' : c.office ? 'Office' : String(c.booker_name); }
 /** FR or HF: where a starter is placed, picked on Day 1 (Angad's 26 Oct list put JUSS starters in FR), else their company's: JUSS = HF, LINK = FR. */
 function campaignOf(c) { return ['FR', 'HF', 'TMM'].indexOf(c.campaign) >= 0 ? c.campaign : c.company === 'JUSS' ? 'HF' : 'FR'; }
+/** Not placed yet (Angad, 17 Dec 2026): nobody has tapped FR, HF or TMM for them, so it's only their company's default, and from
+ *  me.bellTapFrom's week they don't go on a bell sheet until someone does. */
+function campUnset(c) { return !!(S.me && S.me.bellTapFrom) && weekEndingOf(c.academy_date) >= S.me.bellTapFrom && ['FR', 'HF', 'TMM'].indexOf(c.campaign) < 0; }
 /** The three campaigns (Angad, 10 Nov 2026): Fundraising (NDCS), HelloFresh and The Modern Milkman (JUSS). */
 const CAMPS = ['FR', 'HF', 'TMM'], CAMP_NAME = { FR: 'Fundraising', HF: 'HelloFresh', TMM: 'Modern Milkman' };
 /** A Day 1's results, as the team used to mark up the printed list for Angad on Tuesday morning (27 Oct): started of everyone
@@ -3301,7 +3306,10 @@ function drawAcademy(r, quiet) {
     // Dropped out (Angad, 26 Oct): just that, and Undo; no reminders, Day 1 details or onboarding for them
     const dq = ' data-q="' + h((c.full_name + ' ' + (c.mobile || '')).toLowerCase()) + '"', cp = campaignOf(c);
     // Where they go, FR, HF or TMM, picked on Day 1 (Angad, 27 Oct; TMM 10 Nov): FR in the NDCS purple, HF in HelloFresh green, TMM in Modern Milkman blue
-    const camp = admin ? '<span class="campsw" data-campsw="' + h(c.id) + '">' + CAMPS.map(k => '<button type="button" class="' + k + (cp === k ? ' on' : '') + '" data-camp="' + k + '">' + k + '</button>').join('') + '</span>'
+    // Not tapped yet: nothing is lit, their company's default shows as "HF?", and they wait off the bell sheets until someone taps
+    const unset = admin && campUnset(c);
+    const camp = admin ? '<span class="campsw' + (unset ? ' unset' : '') + '" data-campsw="' + h(c.id) + '"' + (unset ? ' title="Not placed yet: tap FR, HF or TMM"' : '') + '>' +
+        CAMPS.map(k => '<button type="button" class="' + k + (cp !== k ? '' : unset ? ' maybe' : ' on') + '" data-camp="' + k + '">' + k + (unset && cp === k ? '?' : '') + '</button>').join('') + '</span>'
       : '<span class="pill camp ' + cp + '">' + cp + '</span>';
     const left = c.day1_status === 'arrived' && c.day1_left_at;
     // Their photo, taken here on Day 1 by Jess / Rubal (Angad, 27 Oct): it's their availability photo, and it shows as their picture
@@ -3356,12 +3364,16 @@ function drawAcademy(r, quiet) {
     // The day's results once it's happened (all of that day's starters, whatever the campaign filter): what Angad used to get on paper
     const res = admin && x <= today ? d1ResultsLines(d1Results(items.filter(c => c.academy_date === x))) : null;
     const resCard = res ? '<div class="card d1res" data-res="' + x + '"><b>🎓 ' + h(res[0]) + '</b><div>' + h(res[1]) + '</div><div class="small">' + h(res[2]) + '</div>' + (res[3] ? '<div class="small muted">' + h(res[3]) + '</div>' : '') + '</div>' : '';
+    // Arrived, and nobody has tapped where they go: they're held off the bell sheets until someone does (Angad, 17 Dec)
+    const toPlace = admin ? l.filter(c => c.day1_status === 'arrived' && !c.day1_left_at && campUnset(c)) : [];
+    const place = toPlace.length ? '<div class="card tight small d1place" data-place="' + x + '">👆 <b>' + toPlace.length + ' not placed yet:</b> ' + h(toPlace.map(c => c.first_name).join(', ')) +
+      '. Tap <b>FR</b>, <b>HF</b> or <b>TMM</b> on their row. Nobody goes on a bell sheet until it\'s tapped.</div>' : '';
     // Each booker's starters under their name (Angad, 30 Oct: "visually easier"), in the default order
     const grpN = {}, gk = c => c.company + '|' + d1Grp(c); all.forEach(c => { grpN[gk(c)] = (grpN[gk(c)] || 0) + 1; });
     const heads = S.d1Sort !== 'az' && Object.keys(grpN).length > 1;  // a booker's own New starts: just theirs, no heading
     const rows = all.map((c, i) => (heads && (!i || gk(all[i - 1]) !== gk(c)) ? '<div class="d1grp" data-grp="' + h(gk(c)) + '"><span class="co ' + h(c.company) + '">' + h(c.company) + '</span> ' +
       (d1Grp(c) === 'Office' ? '🏢 ' : '') + h(d1Grp(c)) + ' · ' + grpN[gk(c)] + '</div>' : '') + row(c)).join('');
-    return '<div class="datehead">' + h(label(x)) + '</div><p class="hint" style="margin:-4px 4px 8px">' + h(counts) + '</p>' + resCard + tools + '<div class="list alist">' + rows + '</div>';
+    return '<div class="datehead">' + h(label(x)) + '</div><p class="hint" style="margin:-4px 4px 8px">' + h(counts) + '</p>' + resCard + place + tools + '<div class="list alist">' + rows + '</div>';
   };
   const toOnb = admin ? r.items.filter(c => c.academy_date >= today && !c.onboard_email_at && c.day1_status !== 'dropped') : [];
   const pend = admin ? r.pending || [] : [];  // Academy bookings waiting on an admin (moved here from Chase)
