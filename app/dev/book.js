@@ -444,9 +444,9 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   const sTabs = JSON.stringify(await lk.$$eval('.tabbar button', b => b.map(x => x.dataset.tab)));
   await lk.click('.tabbar button[data-tab=book]'); await lk.waitForSelector('.bklook'); await lk.waitForSelector('.bkrow');
   const sTxt = await lk.innerText('#page'), sRow = await lk.innerText('.bkrow:has-text("Ollie")'), sSplit = await splitNow(lk);
-  ok(sTabs === '["today","chase","academy","all","book","pay"]' && sSplit.length > 0 && JSON.stringify(sSplit) === JSON.stringify(await splitNow(ap)) &&
+  ok(sTabs === '["today","book","chase","academy","all","pay"]' && sTabs === JSON.stringify(await ap.$$eval('.tabbar button', b => b.map(x => x.dataset.tab))) && sSplit.length > 0 && JSON.stringify(sSplit) === JSON.stringify(await splitNow(ap)) &&
     JSON.stringify(await tilesNow(lk)) === JSON.stringify(await tilesNow(ap)) && /Yours to look at/.test(sTxt) && /Booking, sending and changes stay with Angad, Jess and Rubal\./.test(sTxt),
-    'Satpal\'s login: Book Appts next to Appts Attended (' + sTabs + '), "👀 Yours to look at", the same tiles and From table as Angad\'s: ' + JSON.stringify(sSplit));
+    'Satpal\'s login: the tabs Angad sees, in the same order (' + sTabs + '; Angad, 17 Dec: "Satpal just need to see the tabs I see on my login"), "👀 Yours to look at", the same tiles and From table as Angad\'s: ' + JSON.stringify(sSplit));
   ok(/Didn't come/.test(sRow) && !(await lk.$('#bookNew, #webcard, #bkconfs, [data-bkyes], [data-bkre], [data-bkrem], .tsend, .tslbl, .bkbtns, a[data-kind]')) &&
     await lk.$('.bkpdf') && await lk.$('[data-bkmode=week]'),
     'nothing on it books, sends or changes: no 📅 Book a presentation, no reminders button, no WhatsApp / Text, no Rebook, no Mark as confirmed; Ollie\'s row just says he didn\'t come; the PDF and Day | Week stay');
@@ -1080,13 +1080,13 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   await xpg.context().close();
 
   // Satpal's live record is booker + presenter + admin (the test's Satpal is admin only). Seven tabs don't fit a phone, so his own
-  // candidates ("Mine") go under his initials, where Team already is; Book Appts stays next to Appts Attended
+  // candidates ("Mine") go under his initials, where Team already is (Angad: "He doesn't need the mine tab"): still Angad's six tabs
   const satRec = users.find(u => u.name === 'Satpal Oshan'), adminNow = await loginApi(users.find(u => u.id === angadId).email);  // the October logins have run out by now
   await api(adminNow, 'saveUser', { user: { id: satRec.id, name: satRec.name, email: satRec.email, company: satRec.company, roles: ['booker', 'presenter', 'admin'], active: true } });
   const lk2 = await as(await loginApi('satpal@jussmarketing.co.uk'));
   const sLive = JSON.stringify(await lk2.$$eval('.tabbar button', b => b.map(x => x.dataset.tab)));
   await lk2.click('#abMe'); await lk2.waitForSelector('#mMine');
-  ok(sLive === '["today","chase","academy","all","book","pay"]' && await lk2.$('#mTeam') && (await api(await loginApi('satpal@jussmarketing.co.uk'), 'me')).bookView === true,
+  ok(sLive === '["today","book","chase","academy","all","pay"]' && await lk2.$('#mTeam') && (await api(await loginApi('satpal@jussmarketing.co.uk'), 'me')).bookView === true,
     'as booker + presenter + admin (his live record): ' + sLive + ', with 📞 My candidates and 👥 Team under his initials');
   await lk2.context().close();
 
