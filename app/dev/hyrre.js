@@ -503,6 +503,8 @@ const FIRST = [
   await wPage.click('.bksheet #bkr'); await wPage.waitForSelector('.bksheet .wacard');
   const SITE = require('../site.json').url;
   const bHtml = fs.readFileSync(path.join(__dirname, '..', '..', 'join', 'b.html'), 'utf8'), ogDesc = (/property="og:description" content="([^"]*)"/.exec(bHtml) || [])[1];
+  // The picture is checked once it has loaded (17 Dec: read the instant the card appeared, it failed one run in dozens on a slow load)
+  await wPage.waitForFunction(() => { const i = document.querySelector('.bksheet .wacard img'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 15000 }).catch(() => {});
   const card = await wPage.$eval('.bksheet .wacard', el => ({ t: el.querySelector('b').textContent, d: el.querySelector('span').textContent, img: el.querySelector('img').getAttribute('src'), site: el.querySelector('i').textContent }));
   ok(card.t === 'You\'re booked in' && card.d === ogDesc && card.d === 'Tap to confirm you\'re coming. Rubal or Jess will have your name ready at the door.' && card.img === 'img/og-booked-juss.jpg' &&
     SITE.indexOf('//' + card.site + '/') > 0 && await wPage.$eval('.bksheet .wacard img', i => i.complete && i.naturalWidth === 1200 && i.naturalHeight === 630),

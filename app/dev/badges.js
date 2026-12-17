@@ -504,7 +504,7 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   const samU = await userAt('Samuel Adedayo'), pHead = p => p.body.headings.en, pText = p => p.body.contents.en;
   const bellPush = async n => (await getJson('/dev/pushes')).slice(n).filter(p => /^🔔/.test(pHead(p)));
   const bellDue = async () => (await post('/dev/run', { fn: 'bellDue' })).out;
-  const bellGo = async () => (await post('/dev/bell', { fake: {} })).out;  // the 5-minute step, with Google's side answering "added"
+  const bellGo = async fake => (await post('/dev/bell', { fake: fake || {} })).out;  // the 5-minute step, with Google's side answering "added"
   await post('/dev/props', { ONESIGNAL_APP_ID: 'test-app', ONESIGNAL_API_KEY: 'test-key' });  // phone alerts on, so each one can be read
   const nAdmins = (await api(ang2, 'listUsers')).users.filter(x => (x.active === true || x.active === 'TRUE') && x.roles.indexOf('admin') >= 0 && x.email).length;
   await post('/dev/eval', { js: `(() => { [['bell1', 'Bella Hold', 'JUSS', '${samU.id}', 'Samuel Adedayo'], ['bell2', 'Bruno Hold', 'LINK', '${moNow.id}', 'Monish Somalai'], ['bell3', 'Tara Milk', 'JUSS', '${samU.id}', 'Samuel Adedayo']]
@@ -582,6 +582,24 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   ok(dueMove && dueMove.sheets.map(x => x.key + ':' + x.rows.map(r => r.name).join()).join() === 'TMM:BELLA HOLD' && moveP.length === nAdmins &&
     pText(moveP[0]).startsWith('BELLA HOLD: clear them from the HF bell sheet') && await bellDue() === null,
     'moved HF → TMM after going on: onto the TMM sheet too, and the admins hear once to clear the HF row (the app never deletes rows)');
+  // What's in the way is said once, and Google not answering for a run or two says nothing (17 Dec: a starter waiting on an empty row
+  // was alerted four times in a day, because each timeout was sent to every admin and wiped what was already known)
+  await post('/dev/eval', { js: `(() => { appendRow('Candidates', { id: 'bell4', created_at: '2026-12-16 09:50', attended_date: '2026-12-16', week_ending: '2026-12-20', full_name: 'Dora Full', mobile: '07700900984', booker_id: '${samU.id}', booker_name: 'Samuel Adedayo',
+    company: 'JUSS', over18: 'Yes', rtw: 'British or Irish citizen', outcome: 'Academy booked', academy_date: '2026-12-21', day1_status: 'arrived', campaign: 'HF' }); delete MEMO.Candidates; return 1; })()` });
+  const dRow = (await api(ang2, 'availWeek', { weekEnding: BWE })).rows.find(r => r.candidate_id === 'bell4');
+  await api(ang2, 'saveAvail', { id: dRow.id, w1: 'IIIII--', w2: '-------', driver: '' });
+  const notDone = async fake => { const n = (await getJson('/dev/pushes')).length; await bellGo(fake); return (await bellPush(n)).filter(p => /not done yet/.test(pHead(p))); };
+  const FULL = { 'NEW STARTS - SLOUGH': { rows: ['full'] } }, DOWN = e => ({ 'NEW STARTS - SLOUGH': { error: e } }), PAGE = 'relay relayBell: 200 <!doctype html><html><head><script nonce="x">window.cfg = {}';
+  const f1 = await notDone(FULL), f2 = await notDone(FULL);
+  const h1 = await notDone(DOWN('The operation was aborted due to timeout')), f3 = await notDone(FULL);
+  const h2 = await notDone(DOWN(PAGE)), h3 = await notDone(DOWN(PAGE)), h4 = await notDone(DOWN(PAGE)), h5 = await notDone(DOWN(PAGE)), f4 = await notDone(FULL);
+  b0 = (await getJson('/dev/pushes')).length; await bellGo();
+  const doraOn = (await bellPush(b0)).filter(p => /^🔔 On the bell sheets/.test(pHead(p))), cardAfter = (await api(ang2, 'availWeek', { weekEnding: BWE })).bell;
+  ok(f1.length === nAdmins && pText(f1[0]) === 'No empty rows left under NEW STARTS - SLOUGH on the HF bell sheet for DORA FULL. Copy in more empty rows and they go on within 5 minutes.' &&
+    !f2.length && !h1.length && !f3.length && !h2.length && !h3.length && h4.length === nAdmins &&
+    pText(h4[0]) === 'The HF bell sheet hasn\'t answered for 15 minutes (Google answered with an error page). It\'s tried again every 5 minutes: they go on as soon as it answers.' &&
+    !h5.length && !f4.length && doraOn.length === nAdmins && /^HF 1: DORA FULL \(SAMUEL\)/.test(pText(doraOn[0])) && !cardAfter.sheets.find(x => x.key === 'HF').problems.length,
+    'no empty row for a starter: said once ("' + (f1[0] ? pText(f1[0]).slice(0, 44) : 'none') + '…"); Google not answering once says nothing and the standing one isn\'t said again; three times running is said once, in plain words ("' + (h4[0] ? pText(h4[0]).slice(0, 50) : 'none') + '…"); a row freed: she goes on and the card is clear');
   // An earlier week's starters are as they were: on their company's default without a tap
   await post('/dev/eval', { js: `(() => { appendRow('Candidates', { id: 'bell0', created_at: '2026-12-09 09:50', attended_date: '2026-12-09', week_ending: '2026-12-13', full_name: 'Olga Older', mobile: '07700900989', booker_id: '${samU.id}', booker_name: 'Samuel Adedayo',
     company: 'JUSS', over18: 'Yes', rtw: 'British or Irish citizen', outcome: 'Academy booked', academy_date: '2026-12-14', day1_status: 'arrived' }); delete MEMO.Candidates; return 1; })()` });

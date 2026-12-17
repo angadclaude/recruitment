@@ -2678,11 +2678,18 @@ function bellMovedOff(we, off) {
     lines.join('\n') + '\n(' + bellTab(we) + ', under New Starts. No bell sheet is linked for where they are now: add its link on Availability → 🔔 Bell sheets and they go on it.)', 'avail');
   return sent;
 }
+const BELL_HICCUPS = 3;  // Google not answering is said once it's happened this many times running (15 minutes)
+/** Why Google didn't answer, short and readable: never its error page's HTML (that went out in an alert on 17 Dec). */
+function bellWhy(e) {
+  const t = String(e || '').replace(/^relay relayBell:\s*/, '');
+  return /<\s*(!doctype|html|head|script|body)/i.test(t) ? 'Google answered with an error page' : t.replace(/\s+/g, ' ').trim().slice(0, 90) || 'no answer';
+}
 /** What Google wrote (server/bell.js): keeps who's on, tells the admins who went on and, once each, what's in the way. */
 function bellDone(res) {
   const p = PropertiesService.getScriptProperties(), we = String((res && res.we) || '');
   if (!/^\d{4}-\d\d-\d\d$/.test(we)) throw new Error('Which week?');
   const sent = bellProp('BELL_SENT_' + we, {}), probs = bellProp('BELL_PROBLEM_' + we, {}), titles = bellProp('BELL_TITLES', {}), tab = bellTab(we);
+  const fails = bellProp('BELL_FAILS_' + we, {});  // { HF: 2 }: how many times running Google hasn't answered for that sheet
   const added = [], fresh = [], moved = [];
   let n = 0;
   (res.sheets || []).forEach(s => {
@@ -2699,15 +2706,24 @@ function bellDone(res) {
     if (s.error === 'no tab') now.tab = 'The ' + b.name + ' has no "' + tab + '" tab yet: they go on as soon as it\'s there.';
     else if (s.error === 'no section') now.section = 'There\'s no "' + b.section + '" section on the ' + b.name + '\'s ' + (s.tab || tab) + ' tab.';
     else if (/not allowed|unknown action/i.test(s.error || '')) now.google = 'Google\'s copy of the app needs the new Code.gs (paste it, then Deploy → New version).';
-    else if (s.error) now.error = 'The ' + b.name + ' couldn\'t be written to: ' + s.error;
+    // Google didn't answer this time (a timeout, an error page): it's tried again in 5 minutes, so it's nobody's to fix. Said only once
+    // it has failed BELL_HICCUPS times running, and what was already in the way is kept as it was. (17 Dec 2026: one timeout sent
+    // "couldn't be written to: …" to every admin, wiped the standing "no empty rows" and so sent that again five minutes later: four
+    // alerts in a day for one starter waiting on a row, one of them with Google's error page in it.)
+    const hiccup = !!s.error && !now.tab && !now.section && !now.google;
+    if (hiccup) {
+      fails[s.key] = (Number(fails[s.key]) || 0) + 1;
+      if (fails[s.key] >= BELL_HICCUPS) now.error = 'The ' + b.name + ' hasn\'t answered for ' + fails[s.key] * 5 + ' minutes (' + bellWhy(s.error) + '). It\'s tried again every 5 minutes: they go on as soon as it answers.';
+    } else delete fails[s.key];
     if (full.length) now.full = 'No empty rows left under ' + b.section + ' on the ' + b.name + ' for ' + full.map(r => r.name).join(', ') + '. Copy in more empty rows and they go on within 5 minutes.';
-    // Each problem once (it's tried again every 5 minutes); one that's gone is cleared
-    Object.keys(probs).filter(k => k.indexOf(s.key + ' ') === 0 && !now[k.slice(s.key.length + 1)]).forEach(k => { delete probs[k]; });
+    // Each problem once (it's tried again every 5 minutes); one that's gone is cleared (not on a hiccup: nothing was learnt this time)
+    if (!hiccup) Object.keys(probs).filter(k => k.indexOf(s.key + ' ') === 0 && !now[k.slice(s.key.length + 1)]).forEach(k => { delete probs[k]; });
     Object.keys(now).forEach(k => { if (!probs[s.key + ' ' + k]) fresh.push(now[k]); probs[s.key + ' ' + k] = now[k]; });
   });
   withLock(() => {  // saved (and, on Vercel, committed by the lock) before the alerts go, so a hiccup after can't repeat them
     p.setProperty('BELL_SENT_' + we, JSON.stringify(sent));
     p.setProperty('BELL_PROBLEM_' + we, JSON.stringify(probs));
+    p.setProperty('BELL_FAILS_' + we, JSON.stringify(fails));
     p.setProperty('BELL_TITLES', JSON.stringify(titles));
   });
   const admins = usersAll().filter(x => truthy(x.active) && isAdmin(x));
