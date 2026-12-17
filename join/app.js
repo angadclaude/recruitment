@@ -1,4 +1,4 @@
-window.APP_VERSION = 'c64e862c';
+window.APP_VERSION = '62ceeee9';
 
 (function () {
 'use strict';
@@ -3648,8 +3648,14 @@ function bookSign(b) {
  *  else's phone her bookings say who sends them instead of offering a send (Angad, 9 Nov: Rubal sent one signed Megan from her own phone,
  *  "it confuses somebody"). Nobody managing Megan: everyone sends them, signed Megan, as before. */
 function meganOf(b) { return String(b.booked_by || '') === (bookCfg().hyrreBy || 'Megan Hyrre'); }
-function bookCanSend(b) { return !meganOf(b) || !bookCfg().hyrreSender || !!bookCfg().hyrreManager; }
-function officeNote() { return '📱 ' + String(bookCfg().hyrreSender).split(' ')[0] + ' sends Megan\'s from the office phone'; }
+/** A BA's own booking on someone else's phone (the booking team see everyone's, 17 Dec): the BA sends theirs from their own number
+ *  ("It's Fiza from Skye Promotions"), so there's no send, rebook or change-the-day here; Mark as confirmed and Cancel stay. */
+function bookBaOther(b) { return bookBA(b) && b.booked_by_id !== S.me.user.id; }
+function bookCanSend(b) { return !bookBaOther(b) && (!meganOf(b) || !bookCfg().hyrreSender || !!bookCfg().hyrreManager); }
+function officeNote(b) {
+  if (b && bookBaOther(b)) return '📱 ' + String(b.booked_by).split(' ')[0] + ' sends their own from their phone';
+  return '📱 ' + String(bookCfg().hyrreSender).split(' ')[0] + ' sends Megan\'s from the office phone';
+}
 /** "Signed by you" / "Signed Megan", for the send screens. */
 function bookSignedBy(b) { return bookSigner(b) === S.me.user.name ? 'signed by you' : 'signed ' + bookSigner(b); }
 /** The booking confirmation (Angad, 23 Oct): the thank-you's style, no hearts. Before they come it's "meet the team", never
@@ -3901,7 +3907,7 @@ function bookPills(b, yes) {
 function bookRow(b) {
   const missed = bookMissed(b);
   const act = missed && b.status === 'booked' ? (bookCanSend(b) ? '<div class="bkbtns">' + bookSend(b, 'missed', 'Sorry we missed you') + '<button class="btn ghost sm" data-bkre="' + h(b.id) + '">📅 Rebook</button></div>'
-      : '<p class="hint bkoffice">' + officeNote() + ': the "sorry we missed you" and the rebook.</p>') +
+      : '<p class="hint bkoffice">' + h(officeNote(b)) + ': the "sorry we missed you" and the rebook.</p>') +
     (bookHy(b) ? '<p class="hint bkhyact">' + bookHyAbsent() + '</p>' : '') : '';
   return '<div class="trow bkrow' + (b.status === 'came' ? ' arrived' : '') + '"><span class="av co-' + bookCo(b) + '">' + h(initials(bookName(b))) + '</span>' +
     '<div class="main" data-bk="' + h(b.id) + '"><div class="name">' + h(bookName(b)) + ' <span class="co ' + bookCo(b) + '">' + bookCo(b) + '</span></div>' +
@@ -4044,15 +4050,15 @@ function bookSendSheet(b, kind) {
 function bookRemindSheet(date) {
   // Hyrre's too (Angad, 30 Oct), signed by whoever booked them: Megan for hers
   const day = bookings().filter(b => b.slot_date === date && b.status === 'booked').sort((a, b) => bookName(a).localeCompare(bookName(b)));
-  const items = day.filter(bookCanSend), office = day.length - items.length;  // Megan's: the office phone's (Angad, 9 Nov)
-  if (!items.length) return toast(office ? officeNote() : 'Nobody to remind for ' + fmtLong(date));
+  const items = day.filter(bookCanSend), bas = day.filter(bookBaOther).length, office = day.length - items.length - bas;  // Megan's: the office phone's (Angad, 9 Nov); a BA's: their own phone's
+  if (!items.length) return toast(office ? officeNote() : bas ? 'The BAs send their own ' + bas + ' from their phones' : 'Nobody to remind for ' + fmtLong(date));
   const n = bookDaysTo(date), reminded = bookReminded, hy = items.some(b => bookHy(b) || bookSigner(b) !== S.me.user.name);  // Megan's rebooked here too
   const sent = b => '<span class="pill green">✓ Sent ' + h(String(b.remind_at).slice(11, 16)) + (b.remind_by && b.remind_by !== S.me.user.name ? ' · ' + h(String(b.remind_by).split(' ')[0]) : '') + '</span>';
   const prog = () => items.filter(x => reminded(bookById(x.id) || x)).length + ' of ' + items.length + ' sent';
   const back = bookSheetOpen('Presentation reminders',
     '<div class="sheet-h"><div><div class="label muted">' + (n === 0 ? 'TODAY · ' : n === 1 ? 'TOMORROW · ' : '') + h(fmtLong(date)) + ' · ' + h(bookCfg().time) + '</div><div class="display">📲 Reminders</div></div></div>' +
     '<p class="hint" style="margin-top:-6px"><b id="bkprog">' + prog() + '</b>. ' + (hy ? 'Signed by you, and 🤖 Hyrre\'s by whoever booked them (Megan\'s: ' + h(bookSigner({ booked_by: bookCfg().hyrreBy || 'Megan Hyrre' })) + ').' : 'Signed by you.') +
-      ' Tap send, come back, next one.' + (office ? ' <b>' + h(officeNote()) + ' (' + office + ').</b>' : '') + '</p>' + deskPasteNote() +
+      ' Tap send, come back, next one.' + (office ? ' <b>' + h(officeNote()) + ' (' + office + ').</b>' : '') + (bas ? ' <b>📱 The BAs send their own (' + bas + ').</b>' : '') + '</p>' + deskPasteNote() +
     '<p class="hint bkcardtip" style="margin-top:-4px">' + BOOK_CARD_TIP + '</p>' +
     '<div class="list">' + items.map(b => '<div class="trow"><span class="av co-' + bookCo(b) + '">' + h(initials(bookName(b))) + '</span><div class="main"><div class="name">' + h(bookName(b)) + '</div>' +
       '<div class="sub"><span class="co ' + bookCo(b) + '">' + bookCo(b) + '</span> ' + (bookHy(b) ? '🤖 ' + h(bookSignedBy(b)) + ' · ' : '') + (b.confirmed_at ? '✅ confirmed' : '⏳ not confirmed') + ' · ' + h(b.source) + '</div></div>' +
@@ -4082,7 +4088,7 @@ function bookSheet(id) {
       (hy ? '<div>🤖 From Hyrre, approved there' + (b.hyrre_at ? ' · seen ' + h(fmtTs(b.hyrre_at)) : '') + '. Hyrre sends their confirmation and texts; our 📲 reminder is ' +
         (can ? h(bookSignedBy(b)) : 'sent from the office phone') + '. ' +
         (missed && b.status === 'booked' ? ' Didn\'t come? Send "sorry we missed you" and rebook them here. ' + bookHyAbsent() : 'To change the day or cancel, do it in Hyrre: the next pull brings it here.') + '</div>' : '') + '</div>' +
-    (can ? '' : '<p class="flag amber bkoffice">' + h(officeNote()) + ', signed Megan. Nothing to send from this phone.</p>') +
+    (can ? '' : '<p class="flag amber bkoffice">' + h(officeNote(b)) + (bookBaOther(b) ? (b.account ? ', as ' + h(b.account) : '') + '. Nothing to send from this phone.' : ', signed Megan. Nothing to send from this phone.') + '</p>') +
     (hyOpen ? (can ? '<button class="btn wa block" id="bkr">📲 Send a reminder · ' + h(bookSignedBy(b)) + '</button>' : '') +
       (b.confirmed_at ? '' : '<button class="btn ghost block" id="bky" style="margin-top:8px">✅ Mark as confirmed (they said yes)</button>') : '') +
     (open && can ? '<button class="btn wa block" id="bkc">💬 ' + (b.confirm_at ? 'Send the confirmation again' : 'Send the confirmation') + ' · WhatsApp or 📱 Text</button>' +

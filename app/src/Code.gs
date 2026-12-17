@@ -3359,15 +3359,17 @@ function saveBooking(req, u) {
     // that list. Booked from the form instead: anyone still on the list under that mobile leaves it too (the form's source stays)
     const ap = old ? null : webOpenFor(own ? '' : f.applicant_id, mobile), web = !!ap && !!f.applicant_id && ap.id === f.applicant_id;
     const cr = hy ? null : bookCredit(u, web ? WEB_SOURCE : source);  // the Indeed sessions' bookings from Angad's login are Jess's (16 Dec)
+    // A BA's missed booking rebooked by the office: still the BA's, with their account (unless they've left)
+    const baKeep = !own && !!old && truthy(old.ba) && truthy((userById(old.booked_by_id) || {}).active);
     const b = appendRow('Bookings', {
-      id: uid(), created_at: nowStr(), booked_by_id: hy ? old.booked_by_id : cr.id, booked_by: hy ? old.booked_by : cr.name, first_name: first, last_name: last, mobile: mobile,
+      id: uid(), created_at: nowStr(), booked_by_id: hy || baKeep ? old.booked_by_id : cr.id, booked_by: hy || baKeep ? old.booked_by : cr.name, first_name: first, last_name: last, mobile: mobile,
       source: hy ? old.source : web ? WEB_SOURCE : source, notes: notes, slot_date: day, slot_time: CONFIG.BOOK_TIME, company: own ? (old && old.company) || (u.company === 'LINK' || u.company === 'JUSS' ? u.company : CONFIG.BOOK_CO) : bookCompany(hy ? null : old, source, notes), status: 'booked', confirm_token: token().slice(0, 24),
       rebook_of: old ? old.id : '', no_whatsapp: old ? old.no_whatsapp : '', updated_at: nowStr(), short_code: bookCode(bookCodes(readTable('Bookings'))),
       // A BA's own (17 Dec): marked, so their messages, page, 22:00 alert and 9:45 follow; a rebook keeps the account they applied to
-      ba: own ? 'TRUE' : '', account: own ? baAccount(f.account) || (old ? old.account || '' : '') : '',
+      ba: own || baKeep ? 'TRUE' : '', account: own || baKeep ? baAccount(f.account) || (old ? old.account || '' : '') : '',
     });
     if (ap) { Object.assign(ap, { status: 'booked', booking_id: b.id, closed_at: '', closed_by: '', closed_why: '', updated_at: nowStr() }); writeRow('Applicants', ap); }
-    log(u, old ? 'booking_rebooked' : 'booking', '', first + ' ' + last + ' → ' + day + (web ? ' (from the website)' : '') + (cr && cr.id !== u.id ? ' (credited to ' + cr.name + ')' : ''));
+    log(u, old ? 'booking_rebooked' : 'booking', '', first + ' ' + last + ' → ' + day + (web ? ' (from the website)' : '') + (baKeep ? ' (still ' + old.booked_by + '\'s)' : cr && cr.id !== u.id ? ' (credited to ' + cr.name + ')' : ''));
     return bookOut(b);
   });
 }

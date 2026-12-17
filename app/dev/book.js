@@ -849,11 +849,20 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   ok(/^Hey Kofi! 👋 It’s Hasini\.\n\nWe missed you at your interview today 😕/.test(kmiss) && /You can come in on \*Tuesday 10th November\* or \*Wednesday 11th November\* at \*9:45am\*\./.test(kmiss) && noCo(kmiss) && /\n\nHasini$/.test(kmiss),
     'Kofi (no Indeed account): "sorry we missed you" offers Tuesday 10th or Wednesday 11th at 9:45am and is signed just "Hasini": no company at all');
   await kpg.context().close();
+  // The booking team see a BA's booking but don't send for it, and a rebook by them stays the BA's
+  const jpg2 = await as(jess);
+  await jpg2.click('.tabbar button[data-tab=book]'); await jpg2.waitForSelector('.bkrow:has-text("Kofi Mensah")');
+  const jrow = await jpg2.innerText('.bkrow:has-text("Kofi Mensah")');
+  ok(/booked by Hasini/.test(jrow) && /Hasini sends their own from their phone/.test(jrow) && !(await jpg2.$('.bkrow:has-text("Kofi Mensah") a[data-bks]')) && !(await jpg2.$('.bkrow:has-text("Kofi Mensah") [data-bkre]')),
+    'on Jess\'s phone Kofi is on the day\'s list ("booked by Hasini") with no send or rebook: "📱 Hasini sends their own from their phone"');
+  await jpg2.context().close();
   const kre = await api(hasini, 'saveBooking', { booking: { rebook_of: kofi.id, first_name: 'Kofi', last_name: 'Mensah', mobile: '07700900502', slot_date: '2026-11-11', source: 'Referral' } });
-  const ire = await api(fiza, 'saveBooking', { booking: { rebook_of: ivy.id, first_name: 'Ivy', last_name: 'Cole', mobile: '07700900506', slot_date: '2026-11-11', source: 'Indeed' } });
+  const ire = await api(jess, 'saveBooking', { booking: { rebook_of: ivy.id, first_name: 'Ivy', last_name: 'Cole', mobile: '07700900506', slot_date: '2026-11-11', source: 'Indeed' } });
+  const ire2 = await api(fiza, 'saveBooking', { booking: { id: ire.id, first_name: 'Ivy', last_name: 'Cole', mobile: '07700900506', slot_date: '2026-11-12' } });
   const hl = (await api(hasini, 'bookingList', {})).items;
-  ok(kre.booked_by === 'Hasini Perera' && kre.company === 'JUSS' && kre.ba === 'TRUE' && hl.find(b => b.id === kofi.id).status === 'no_show' && hl.length === 2 && ire.account === 'Skye Promotions',
-    'Hasini rebooks Kofi for Wednesday: still hers, the missed one stays a no-show; Fiza\'s rebook of Ivy keeps her account (Skye Promotions)');
+  ok(kre.booked_by === 'Hasini Perera' && kre.company === 'JUSS' && kre.ba === 'TRUE' && hl.find(b => b.id === kofi.id).status === 'no_show' && hl.length === 2 &&
+    ire.booked_by === 'Fiza Iqbal' && ire.ba === 'TRUE' && ire.account === 'Skye Promotions' && ire.company === 'LINK' && ire2.slot_date === '2026-11-12' && ire2.account === 'Skye Promotions',
+    'Hasini rebooks Kofi for Wednesday: still hers, the missed one stays a no-show; Ivy rebooked by Jess is still Fiza\'s, with her account (Skye Promotions), and Fiza can move her');
   // Over Christmas her "sorry we missed you" offers the next two open days, not "Monday to Friday"
   await setTime('2026-12-22T09:00:00+00:00');
   const fiza2 = await loginApi('fiza@example.com');

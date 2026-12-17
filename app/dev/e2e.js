@@ -943,8 +943,8 @@ async function fillEval(p) {
   ok(fizaPipe.length && fizaPipe.every(c => c.booker_id === fiza.id && BL.includes(c.leak)), 'a booker\'s Chase list is their own people only');
   await fcp.waitForFunction(n => new RegExp('📞 Do now · ' + n + '\\b', 'i').test(document.getElementById('page').innerText), fNow.length, { timeout: 15000 });
   const fTabs = await fcp.$$eval('.tabbar button span', b => b.map(x => x.textContent.trim()));
-  ok(await fcp.$('.tabbar button.on[data-tab=mine]') && JSON.stringify(await fcp.$$eval('.tabbar button', b => b.map(x => x.dataset.tab))) === '["mine","academy","avail","pay"]' &&
-    fTabs.join(' · ') === 'Mine · New starts · NS Availability · Appts Attended' && await fcp.textContent('.tabbar button[data-tab=mine] .tbadge') === String(fNow.length),
+  ok(await fcp.$('.tabbar button.on[data-tab=mine]') && JSON.stringify(await fcp.$$eval('.tabbar button', b => b.map(x => x.dataset.tab))) === '["mine","book","academy","avail","pay"]' &&
+    fTabs.join(' · ') === 'Mine · Book Appts · New starts · NS Availability · Appts Attended' &&  // Book Appts: their own bookings (17 Dec 2026) await fcp.textContent('.tabbar button[data-tab=mine] .tbadge') === String(fNow.length),
     'Fiza taps it → Mine, "📞 Do now · ' + fNow.length + '" (this week ' + fThis.length + ' + carried over ' + fCarry.length + '); tabs: ' + fTabs.join(' · '));
   ok(await fcp.$('.drow [data-out]') && await fcp.$('.drow .dic[href^="tel:"]'), 'each with 📞 and Outcome / Update right on the row');
   ok(!(await fcp.$('#chasePdf')), 'no Chase PDF for a booker (admins only, like the All tab\'s)');
