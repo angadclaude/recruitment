@@ -321,6 +321,11 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   ok(/· done by 3:30\n/.test(variants.later) && /· 2:00 PM\*\n/.test(variants.later) && /🤝 \*Sam\* will be hosting and expecting you/.test(variants.hosts),
     '"done by" is their slot + 90 minutes (a 2:00 PM slot → done by 3:30), and the hosts come from the settings (CONFIG.BOOK_HOSTS), not the message');
   await shot(jp, 'b4-reminders');
+  // The two ways to send, the same on every list (Angad, 17 Dec 2026: "WhatsApp, Text instead of Send and Text instead. Make it simpler")
+  const pairIn = (pg, sel) => pg.$$eval(sel + ' .tsend a', l => l.map(a => a.textContent.trim() + (a.classList.contains('alt') ? ' (outlined)' : '') + ' → ' + a.getAttribute('href').split(':')[0]).join(' | '));
+  const remPair = await pairIn(jp, '.bksheet'), remHint = await jp.innerText('.bksheet .hint');
+  ok(remPair === '💬 WhatsApp → https | 📱 Text (outlined) → sms' && /Tap WhatsApp or Text, come back, next one\./.test(remHint) && !/Text instead|💬 Send/.test(await jp.innerText('.bksheet')),
+    'the reminders list: two buttons on each row, "💬 WhatsApp" and "📱 Text" (no more "Send" with a faint "Text instead" under it): ' + remPair);
   await jp.$eval('.bksheet a.btn[data-bks]', a => { a.addEventListener('click', e => e.preventDefault()); a.click(); });
   await jp.waitForFunction(() => /1 of 1 sent/.test(document.getElementById('bkprog').textContent));
   ok(true, 'each tap ticks them off ("1 of 1 sent")');
@@ -413,6 +418,9 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   ok(missTxt === 'Hey Ollie! 👋\n\nWe missed you today 😕 Everything OK?\n\nYour spot isn’t gone: let’s get you *rebooked* 📅\n' +
     'You can come in and *meet the team* *Monday to Friday at 10:00 AM*.\n\n👉 Which day suits you? Just reply here 💬\n\nKind regards,\n*Angad Oshan*\nIn association with *JUSS Marketing Ltd*',
     'the "sorry we missed you", signed by Angad');
+  const missBtns = await ap.$$eval('.bkrow:has-text("Ollie") .tslbl, .bkrow:has-text("Ollie") .bkbtns .btn', l => l.map(x => x.textContent.trim()).join(' | '));
+  ok(missBtns === 'Sorry we missed you, by: | 💬 WhatsApp | 📱 Text | 📅 Rebook' && !/Text instead/.test(missRow),
+    'his "didn\'t come" row says it the same way: ' + missBtns);
   await shot(ap, 'b5-didnt-come', true);
   await ap.click('.bkrow:has-text("Ollie") [data-bkre]'); await ap.waitForSelector('.bksheet #bkfn');
   const rbv = [await ap.inputValue('#bkfn'), await ap.inputValue('#bkmob'), await ap.innerText('.bksheet .label')];
@@ -951,6 +959,14 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   const kmiss = textOf(await kpg.getAttribute('.bkrow a[data-kind=missed][data-via=whatsapp]', 'href'));
   ok(/^Hey Kofi! 👋 It’s Hasini\.\n\nWe missed you at your interview today 😕/.test(kmiss) && /You can come in on \*Tuesday 10th November\* or \*Wednesday 11th November\* at \*9:45am\*\./.test(kmiss) && noCo(kmiss) && /\n\nHasini$/.test(kmiss),
     'Kofi (no Indeed account): "sorry we missed you" offers Tuesday 10th or Wednesday 11th at 9:45am and is signed just "Hasini": no company at all');
+  // Known not to be on WhatsApp (one already went by text): the same two buttons in the same place, Text now the filled one
+  const kPair = () => kpg.$$eval('.bkrow .tsend a', l => l.map(a => a.textContent.trim() + (a.classList.contains('alt') ? ' (outlined)' : '')).join(' | '));
+  const kWa = await kPair();
+  await api(hasini, 'bookingAction', { id: kofi.id, act: 'sent', kind: 'remind', via: 'sms' });  // a reminder by text: "sorry we missed you" still hasn't gone (the 16:00 alert below)
+  await kpg.reload(); await kpg.waitForSelector('.tabbar button'); await kpg.click('.tabbar button[data-tab=book]'); await kpg.waitForSelector('.bkrow .tsend a');
+  const kSms = await kPair();
+  ok(kWa === '💬 WhatsApp | 📱 Text (outlined)' && kSms === '💬 WhatsApp (outlined) | 📱 Text',
+    'a BA\'s list has the same two buttons; once someone is known not to be on WhatsApp, Text is the filled one and WhatsApp the outlined one, in the same order (' + kSms + ')');
   await kpg.context().close();
   // The booking team see a BA's booking but don't send for it, and a rebook by them stays the BA's
   const jpg2 = await as(jess);

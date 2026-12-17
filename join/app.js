@@ -1,4 +1,4 @@
-window.APP_VERSION = '9331fe99';
+window.APP_VERSION = '9ac8dc13';
 
 (function () {
 'use strict';
@@ -3545,15 +3545,11 @@ function day1Sheet(date) {
   back.className = 'sheet-back';
   const sent = c => '<span class="pill green">✓ Sent ' + h(String(c.day1_reminded_at).slice(11, 16)) + (!c.day1_reminded_by || c.day1_reminded_by === S.me.user.name ? '' : ' · ' + h(String(c.day1_reminded_by).split(' ')[0])) + '</span>';
   const prog = () => items.filter(remindedToday).length + ' of ' + items.length + ' sent';
-  const send = c => {
-    const msg = msgDay1Reminder(c), sms = !!c.no_whatsapp;
-    return '<span class="tsend"><a class="btn ' + (sms ? 'sms' : 'wa') + ' sm" data-r1="' + h(c.id) + '" data-via="' + (sms ? 'sms' : 'whatsapp') + '" href="' + h(sms ? smsUrl(c.mobile, msg) : waUrl(c.mobile, msg)) + '" target="_blank" rel="noopener">' + (sms ? '📱 Text' : '💬 Send') + '</a>' +
-      '<a class="tx" data-r1="' + h(c.id) + '" data-via="' + (sms ? 'whatsapp' : 'sms') + '" href="' + h(sms ? waUrl(c.mobile, msg) : smsUrl(c.mobile, msg)) + '" target="_blank" rel="noopener">' + (sms ? '💬 WhatsApp' : '📱 Text instead') + '</a></span>';
-  };
+  const send = c => sendPair('data-r1="' + h(c.id) + '"', c.mobile, msgDay1Reminder(c), !!c.no_whatsapp);
   back.innerHTML = '<div class="sheet" role="dialog" aria-label="Day 1 reminders"><div class="grab"></div>' +
     '<div class="sheet-h"><div><div class="label muted">BA Academy Day 1 · ' + h(n) + '</div><div class="display">Send reminders 📲</div></div></div>' +
-    '<p class="hint" style="margin-top:-6px"><b id="d1prog">' + prog() + '</b>. Short and snappy, signed by you' + (mine.length ? ', your ' + mine.join(' + ') + ' starters first' : '') + '. Tap send, come back, next one.</p>' +
-    '<div class="list">' + items.map(c => '<div class="trow">' + avatar(c) + '<div class="main"><div class="name">' + h(c.full_name) + '</div><div class="sub"><span class="co ' + brandCo(c) + '">' + brandCo(c) + '</span> ' +
+    '<p class="hint" style="margin-top:-6px"><b id="d1prog">' + prog() + '</b>. Short and snappy, signed by you' + (mine.length ? ', your ' + mine.join(' + ') + ' starters first' : '') + '. Tap WhatsApp or Text, come back, next one.</p>' +
+    '<div class="list sendlist">' + items.map(c => '<div class="trow">' + avatar(c) + '<div class="main"><div class="name">' + h(c.full_name) + '</div><div class="sub"><span class="co ' + brandCo(c) + '">' + brandCo(c) + '</span> ' +
       (c.academy_confirmed_at ? '✅ confirmed' : '⏳ not confirmed') + '</div></div>' + (remindedToday(c) ? sent(c) : send(c)) + '</div>').join('') + '</div>' +
     '<button class="btn ghost block" id="d1done" style="margin-top:14px">Done</button></div>';
   document.body.appendChild(back);
@@ -3835,12 +3831,17 @@ const BOOK_MSG = { confirm: msgBookConfirm, remind: msgBookRemind, missed: msgBo
 const BOOK_SENT = { confirm: 'Confirmation', remind: 'Reminder', missed: 'Sorry we missed you' };
 /** WhatsApp's *bold* as bold, for the preview of what they'll get. */
 function waHtml(text) { return h(text).replace(/\*([^*\n]+)\*/g, '<b>$1</b>'); }
-/** 💬 Send (WhatsApp) with "📱 Text instead" under it; the other way round once they're known not to be on WhatsApp. */
-function bookSend(b, kind, label) {
-  const msg = BOOK_MSG[kind](b), sms = !!b.no_whatsapp;
-  const a = (via, inner, cls) => '<a class="' + cls + '" data-bks="' + h(b.id) + '" data-kind="' + kind + '" data-via="' + via + '" href="' + h(via === 'sms' ? smsUrl(b.mobile, msg) : waUrl(b.mobile, msg)) + '" target="_blank" rel="noopener">' + inner + '</a>';
-  return '<span class="tsend">' + a(sms ? 'sms' : 'whatsapp', (sms ? '📱 ' : '💬 ') + (label || (sms ? 'Text' : 'Send')), 'btn ' + (sms ? 'sms' : 'wa') + ' sm') +
-    a(sms ? 'whatsapp' : 'sms', sms ? '💬 WhatsApp' : '📱 Text instead', 'tx') + '</span>';
+/** The two ways to send, the same on every list (Angad, 17 Dec 2026, on the reminders list: "WhatsApp, Text instead of Send and Text
+ *  instead. Make it simpler"): 💬 WhatsApp then 📱 Text, always in that order, each a button that says what it opens. WhatsApp is the
+ *  filled one; once they're known not to be on WhatsApp, Text is. attrs = the row's own data-… (which list, whose).
+ *  row: side by side, for a row of buttons (Book Appts' "didn't come": WhatsApp · Text · Rebook). */
+function sendPair(attrs, mobile, msg, sms, row) {
+  const a = (via, inner, on) => '<a class="btn sm ' + (via === 'sms' ? 'sms' : 'wa') + (on ? '' : ' alt') + '" ' + attrs + ' data-via="' + via + '" href="' + h(via === 'sms' ? smsUrl(mobile, msg) : waUrl(mobile, msg)) +
+    '" target="_blank" rel="noopener">' + inner + '</a>';
+  return '<span class="tsend' + (row ? ' row' : '') + '">' + a('whatsapp', '💬 WhatsApp', !sms) + a('sms', '📱 Text', !!sms) + '</span>';
+}
+function bookSend(b, kind, row) {
+  return sendPair('data-bks="' + h(b.id) + '" data-kind="' + kind + '"', b.mobile, BOOK_MSG[kind](b), !!b.no_whatsapp, row);
 }
 // Any booking message opened (WhatsApp / Messages): who sent it, when, how. Not on WhatsApp = their next one goes by text too.
 /** A tap on a send button records the message as sent, because on a phone it opens WhatsApp or Messages with it ready. Not for a
@@ -3997,7 +3998,7 @@ function bookPills(b, yes) {
 }
 function bookRow(b) {
   const missed = bookMissed(b);
-  const act = missed && b.status === 'booked' ? (bookCanSend(b) ? '<div class="bkbtns">' + bookSend(b, 'missed', 'Sorry we missed you') + '<button class="btn ghost sm" data-bkre="' + h(b.id) + '">📅 Rebook</button></div>'
+  const act = missed && b.status === 'booked' ? (bookCanSend(b) ? '<div class="tslbl">Sorry we missed you, by:</div><div class="bkbtns">' + bookSend(b, 'missed', true) + '<button class="btn ghost sm" data-bkre="' + h(b.id) + '">📅 Rebook</button></div>'
       : '<p class="hint bkoffice">' + h(officeNote(b)) + ': the "sorry we missed you" and the rebook.</p>') +
     (bookHy(b) ? '<p class="hint bkhyact">' + bookHyAbsent() + '</p>' : '') : '';
   return '<div class="trow bkrow' + (b.status === 'came' ? ' arrived' : '') + '"><span class="av co-' + bookCo(b) + '">' + h(initials(bookName(b))) + '</span>' +
@@ -4150,9 +4151,9 @@ function bookConfSheet() {
   const prog = () => items.filter(x => (bookById(x.id) || x).confirm_at).length + ' of ' + items.length + ' sent';
   const back = bookSheetOpen('Confirmations to send',
     '<div class="sheet-h"><div><div class="label muted">Booked in, not told yet</div><div class="display">📨 Confirmations</div></div></div>' +
-    '<p class="hint" style="margin-top:-6px"><b id="bkprog">' + prog() + '</b>. Signed by you. Tap send, come back, next one.</p>' + deskPasteNote() +
+    '<p class="hint" style="margin-top:-6px"><b id="bkprog">' + prog() + '</b>. Signed by you. Tap WhatsApp or Text, come back, next one.</p>' + deskPasteNote() +
     '<p class="hint bkcardtip" style="margin-top:-4px">' + BOOK_CARD_TIP + '</p>' +
-    '<div class="list">' + items.map(b => '<div class="trow"><span class="av co-' + bookCo(b) + '">' + h(initials(bookName(b))) + '</span><div class="main"><div class="name">' + h(bookName(b)) + '</div>' +
+    '<div class="list sendlist">' + items.map(b => '<div class="trow"><span class="av co-' + bookCo(b) + '">' + h(initials(bookName(b))) + '</span><div class="main"><div class="name">' + h(bookName(b)) + '</div>' +
       '<div class="sub">' + h(fmt(b.slot_date)) + (b.account ? ' · ' + h(b.account) : '') + '</div></div>' + bookSend(b, 'confirm') + '</div>').join('') + '</div>' +
     '<button class="btn ghost block" id="bkdone" style="margin-top:14px">Done</button>');
   back.querySelectorAll('[data-bks]').forEach(a => a.addEventListener('click', () => {
@@ -4171,9 +4172,9 @@ function bookRemindSheet(date) {
   const back = bookSheetOpen('Presentation reminders',
     '<div class="sheet-h"><div><div class="label muted">' + (n === 0 ? 'TODAY · ' : n === 1 ? 'TOMORROW · ' : '') + h(fmtLong(date)) + ' · ' + h(bookCfg().time) + '</div><div class="display">📲 Reminders</div></div></div>' +
     '<p class="hint" style="margin-top:-6px"><b id="bkprog">' + prog() + '</b>. ' + (hy ? 'Signed by you, and 🤖 Hyrre\'s by whoever booked them (Megan\'s: ' + h(bookSigner({ booked_by: bookCfg().hyrreBy || 'Megan Hyrre' })) + ').' : 'Signed by you.') +
-      ' Tap send, come back, next one.' + (office ? ' <b>' + h(officeNote()) + ' (' + office + ').</b>' : '') + (bas ? ' <b>📱 The BAs send their own (' + bas + ').</b>' : '') + '</p>' + deskPasteNote() +
+      ' Tap WhatsApp or Text, come back, next one.' + (office ? ' <b>' + h(officeNote()) + ' (' + office + ').</b>' : '') + (bas ? ' <b>📱 The BAs send their own (' + bas + ').</b>' : '') + '</p>' + deskPasteNote() +
     '<p class="hint bkcardtip" style="margin-top:-4px">' + BOOK_CARD_TIP + '</p>' +
-    '<div class="list">' + items.map(b => '<div class="trow"><span class="av co-' + bookCo(b) + '">' + h(initials(bookName(b))) + '</span><div class="main"><div class="name">' + h(bookName(b)) + '</div>' +
+    '<div class="list sendlist">' + items.map(b => '<div class="trow"><span class="av co-' + bookCo(b) + '">' + h(initials(bookName(b))) + '</span><div class="main"><div class="name">' + h(bookName(b)) + '</div>' +
       '<div class="sub"><span class="co ' + bookCo(b) + '">' + bookCo(b) + '</span> ' + (bookHy(b) ? '🤖 ' + h(bookSignedBy(b)) + ' · ' : '') + (b.confirmed_at ? '✅ confirmed' : '⏳ not confirmed') + ' · ' + h(b.source) + '</div></div>' +
       (reminded(b) ? sent(b) : bookSend(b, 'remind')) + '</div>').join('') + '</div>' +
     '<button class="btn ghost block" id="bkdone" style="margin-top:14px">Done</button>');
@@ -5917,17 +5918,16 @@ function thanksSheet() {
   back.className = 'sheet-back';
   const sent = c => '<span class="pill green">✓ Sent ' + h(String(c.thanks_sent_at).slice(11, 16)) + (!c.thanks_by || c.thanks_by === S.me.user.name ? '' : ' · ' + h(String(c.thanks_by).split(' ')[0])) + '</span>';
   const who = co => '<b>' + h(thanksName(co)) + '</b> (' + co + ')';
-  // 💬 Send (WhatsApp) with "📱 Text instead" under it; the other way round once they're known not to be on WhatsApp
+  // 💬 WhatsApp and 📱 Text on every row (sendPair)
   const tsend = c => {
     // The recruitment team: LINK and JUSS buttons, one tap each
     if (canPickBrand()) {
       const via = chanOf(c);
       return '<span class="tsend"><span class="copair">' + coPair(c).map(co => '<a class="cosm ' + co + coAlt(c, co) + '"' + coTitle(c, co) + ' data-thanks="' + h(c.id) + '" data-co="' + co + '" data-via="' + via + '" href="' + h(brandUrl(c, 'thanks', via, co)) + '" target="_blank" rel="noopener">' + (via === 'sms' ? '📱 ' : '') + co + '</a>').join('') + '</span>' +
-        '<button type="button" class="tx" data-chan="' + (via === 'sms' ? 'whatsapp' : 'sms') + '" data-for="' + h(c.id) + '">' + (via === 'sms' ? '💬 WhatsApp instead' : '📱 Text instead') + '</button></span>';
+        // How the LINK / JUSS buttons send: the same two words as everywhere, the one in use lit
+        '<span class="chansw">' + [['whatsapp', 'WhatsApp'], ['sms', 'Text']].map(x => '<button type="button" class="' + (via === x[0] ? 'on' : '') + '" data-chan="' + x[0] + '" data-for="' + h(c.id) + '">' + x[1] + '</button>').join('') + '</span></span>';
     }
-    const msg = msgThanks(c), sms = !!c.no_whatsapp;
-    return '<span class="tsend"><a class="btn ' + (sms ? 'sms' : 'wa') + ' sm" data-thanks="' + h(c.id) + '" data-via="' + (sms ? 'sms' : 'whatsapp') + '" href="' + h(sms ? smsUrl(c.mobile, msg) : waUrl(c.mobile, msg)) + '" target="_blank" rel="noopener">' + (sms ? '📱 Text' : '💬 Send') + '</a>' +
-      '<a class="tx" data-thanks="' + h(c.id) + '" data-via="' + (sms ? 'whatsapp' : 'sms') + '" href="' + h(sms ? waUrl(c.mobile, msg) : smsUrl(c.mobile, msg)) + '" target="_blank" rel="noopener">' + (sms ? '💬 WhatsApp' : '📱 Text instead') + '</a></span>';
+    return sendPair('data-thanks="' + h(c.id) + '"', c.mobile, msgThanks(c), !!c.no_whatsapp);
   };
   const coTag = c => '<span class="co ' + brandCo(c) + '">' + brandCo(c) + '</span>';
   back.innerHTML = '<div class="sheet" role="dialog" aria-label="Thank-you messages"><div class="grab"></div>' +
@@ -5936,7 +5936,7 @@ function thanksSheet() {
       ? (myThanks().length
         ? 'Your ' + myThanks().join(' + ') + ' appointments first, whoever booked them' + (otherCo && other.length ? ', then ' + otherCo + ' (' + h(thanksName(otherCo).split(' ')[0]) + '\'s): you can send those too' : '')
         : 'Every appointment today, LINK and JUSS, whoever booked them') +
-        '. Each one opens WhatsApp with the message ready, signed by you. Tap send, come back, next one.' +
+        '. Each one opens with the message ready, signed by you. Tap, send it, come back, next one.' +
         (canPickBrand() ? ' The coloured button is the company they\'re joining; the plain one sends just that message as the other.' : '')
       : 'Sent by ' + who('LINK') + ' and ' + who('JUSS') + ' for every appointment. They get a reminder at 12:00.') + '</p>' +
     '<div class="list">' + items.map(c => (sender && own.length && other.length && c === other[0] ? '<div class="datehead">' + otherCo + ' · ' + h(thanksName(otherCo).split(' ')[0]) + ' usually sends these</div>' : '') + '<div class="trow" data-tr="' + h(c.id) + '">' + avatar(c) + '<div class="main"><div class="name">' + h(c.full_name) + '</div><div class="sub">' + coTag(c) + ' ' +
@@ -5950,7 +5950,7 @@ function thanksSheet() {
   // One listener for the whole list
   back.addEventListener('click', e => {
     const ch = e.target.closest('[data-chan][data-for]');
-    if (ch) {  // "📱 Text instead": this row's LINK / JUSS buttons send by text
+    if (ch) {  // 💬 WhatsApp | 📱 Text: how this row's LINK / JUSS buttons send
       (S.chan = S.chan || {})[ch.dataset.for] = ch.dataset.chan;
       const c1 = findCand(ch.dataset.for), ts = ch.closest('.tsend'); if (c1 && ts) ts.outerHTML = tsend(c1);
       return;

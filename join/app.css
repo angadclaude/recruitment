@@ -140,7 +140,21 @@ textarea.short { min-height: 64px; }
 /* Not on WhatsApp? 📱 Text · ✉️ Email (under each send button) */
 .altsend { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 8px; margin: 8px 0 2px; font-size: 13px; color: var(--muted); }
 .altsend a { font-weight: 800; color: var(--ink); text-decoration: none; background: #fff; border: 1.5px solid var(--line); border-radius: 999px; padding: 5px 11px; }
-.tsend { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; flex: none; }
+/* The two ways to send, on every list: 💬 WhatsApp over 📱 Text, the same width, each a button (17 Dec 2026: was "Send" with a faint
+   "Text instead" link under it). The filled one is the one to use; the other is outlined. */
+.tsend { display: flex; flex-direction: column; align-items: stretch; gap: 6px; flex: none; }
+.tsend .btn.sm { padding: 8px 12px; font-size: 13.5px; white-space: nowrap; gap: 5px; }
+.tsend .btn.alt { background: #fff; box-shadow: none; border: 1.5px solid var(--line); padding: 6.5px 12px; }
+.tsend .btn.sms.alt { color: #0A6CF0; }
+.tsend .btn.wa.alt { color: #179A4B; }
+/* Side by side in a row of buttons (Book Appts' "didn't come": WhatsApp · Text · Rebook), with what they send said above */
+.tsend.row { flex-direction: row; align-items: center; gap: 8px; }
+.tslbl { margin: 8px 0 -2px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.sendlist .trow .sub { white-space: normal; overflow-wrap: anywhere; }
+/* Thank-yous for the recruitment team: how the LINK / JUSS buttons send */
+.chansw { display: flex; border: 1.5px solid var(--line); border-radius: 999px; overflow: hidden; background: #fff; }
+.chansw button { flex: 1 1 auto; border: 0; background: none; padding: 4px 7px; font-size: 11px; font-weight: 700; line-height: 1.3; font-family: inherit; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.chansw button.on { background: var(--soft2, #E7E3DE); color: var(--ink); }
 /* Login: "Already have a code?" + admin-shown code */
 .login-alt { text-align: center; margin-top: 12px; }
 .linkbtn { background: none; border: 0; font: inherit; font-size: 14px; font-weight: 700; color: var(--muted); text-decoration: underline; cursor: pointer; padding: 6px; }
@@ -214,7 +228,6 @@ details.teamoff .list { margin-top: 8px; }
 .d1grp { margin: 6px 4px -4px; font: 700 13px/1.3 -apple-system, sans-serif; color: var(--ink); display: flex; align-items: center; gap: 6px; }
 .d1grp:first-child { margin-top: 0; }
 #ares .flag { margin-bottom: 6px; }
-.tsend .tx { font-size: 12px; font-weight: 700; color: var(--muted); text-decoration: none; }
 .btn.red { background: var(--red); box-shadow: 0 10px 20px -12px rgba(210,59,59,.8); }
 .btn.green { background: var(--green); box-shadow: 0 10px 20px -12px rgba(22,128,74,.8); }
 .btn.sm { padding: 9px 13px; font-size: 14px; border-radius: 12px; }
@@ -588,7 +601,6 @@ details.teamoff .list { margin-top: 8px; }
 .cobig.JUSS, .cosm.JUSS, .quick .q-co.JUSS { background: linear-gradient(120deg, #E4613F, #EDA03A 45%, #34B1C0); }
 .copair { display: flex; gap: 6px; }
 .cosm { display: inline-flex; align-items: center; justify-content: center; min-width: 60px; min-height: 38px; padding: 0 10px; border-radius: 12px; color: #fff; text-decoration: none; font: 700 14px/1 var(--label); letter-spacing: .12em; box-shadow: 0 8px 16px -10px rgba(0,0,0,.5); }
-.tsend button.tx { background: none; border: 0; padding: 0; cursor: pointer; font-family: inherit; }
 .altsend button { font: inherit; font-weight: 800; color: var(--ink); background: #fff; border: 1.5px solid var(--line); border-radius: 999px; padding: 5px 11px; cursor: pointer; }
 .quick .q-lbl { flex: none; align-self: center; padding: 0 2px; font: 600 10.5px/1.2 var(--label); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); text-align: center; }
 .quick .q-co { color: #fff; border-color: transparent; font: 700 15px/1 var(--label); letter-spacing: .14em; }
@@ -963,7 +975,7 @@ table.t td { padding: 9px 4px; border-bottom: 1px solid var(--line); vertical-al
 .bkremw { display: flex; justify-content: flex-end; margin: -4px 2px 8px; }
 .bkrow .pills { margin-top: 6px; }
 .bkbtns { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-top: 8px; }
-.bkbtns .tsend { align-items: flex-start; }
+.bkbtns .btn.sm { padding: 8px 12px; font-size: 13.5px; }
 .bksend2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .bksend2 .btn { width: 100%; }
 .waprev { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 12px 14px; margin: 4px 0 12px; font-size: 13.5px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; box-shadow: var(--shadow); }

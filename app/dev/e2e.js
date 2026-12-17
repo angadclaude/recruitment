@@ -1603,14 +1603,17 @@ async function fillEval(p) {
     'Please aim to arrive 10 minutes early ⏰ and let us know if you have any questions 😊\n\nKindly reply ‘Yes’ to confirm your attendance ✅\nWe look forward to seeing you! 👋\n\n' +
     'Thanks\nKind Regards\nJess Grace\nIn Association with LINK Marketing',
     'the reminder in Jess / Rubal\'s words: "' + remMsg.replace(/\n+/g, ' | ') + '"');
-  const adhamSend = await jrp.getAttribute('.sheet a.btn[data-r1="' + adham.id + '"]', 'href');
+  // 💬 WhatsApp and 📱 Text on every row, in that order (17 Dec 2026: was "Send" with "Text instead" under it); the filled one is the one to use
+  const pairOf = id => jrp.$$eval('.sheet a.btn[data-r1="' + id + '"]', l => l.map(a => a.textContent.trim() + (a.classList.contains('alt') ? ' (outlined)' : '')).join(' | '));
+  const adhamSend = await jrp.getAttribute('.sheet a.btn:not(.alt)[data-r1="' + adham.id + '"]', 'href');
   ok(/^sms:/.test(adhamSend) && /maps\.app\.goo\.gl\/zeP4MjS2hMJzB9V9A/.test(decodeURIComponent(adhamSend)) && /Kindly reply ‘Yes’/.test(decodeURIComponent(adhamSend)) &&
-    (await jrp.textContent('.sheet a.btn[data-r1="' + adham.id + '"]')).trim() === '📱 Text', 'Adham isn\'t on WhatsApp → 📱 Text, with the JUSS Maps pin');
+    await pairOf(jasId) === '💬 WhatsApp | 📱 Text (outlined)' && await pairOf(adham.id) === '💬 WhatsApp (outlined) | 📱 Text' && !/Text instead|💬 Send/.test(remSheet),
+    'each row has 💬 WhatsApp and 📱 Text; Adham isn\'t on WhatsApp → 📱 Text is the filled one, with the JUSS Maps pin');
   const adhamRem = decodeURIComponent(adhamSend);
   ok(/at 1:30 PM 🕜, with JUSS Marketing\n/.test(adhamRem) && /In Association with JUSS Marketing$/.test(adhamRem) && !/LINK|Link Marketing/.test(adhamRem),
     'Adham\'s reminder names JUSS Marketing only (his company), Jasraj\'s LINK only: never both');
   await shot(jrp, '29-day1-reminders');
-  for (const id of [jasId, adham.id]) await jrp.$eval('.sheet a.btn[data-r1="' + id + '"]', a => { a.addEventListener('click', e => e.preventDefault()); a.click(); });
+  for (const id of [jasId, adham.id]) await jrp.$eval('.sheet a.btn:not(.alt)[data-r1="' + id + '"]', a => { a.addEventListener('click', e => e.preventDefault()); a.click(); });
   await jrp.waitForFunction(() => /2 of 2 sent/.test(document.getElementById('d1prog').textContent));
   let jR = null; for (let i = 0; i < 25 && !(jR && jR.day1_reminded_at); i++) { jR = await api(admin, 'getCandidate', { id: jasId }); if (!jR.day1_reminded_at) await new Promise(r => setTimeout(r, 200)); }
   ok(jR.day1_reminded_by === 'Jess Grace' && /^2026-10-19 /.test(jR.day1_reminded_at), 'each tap ticks them off ("2 of 2 sent") and saves who sent it and when');
