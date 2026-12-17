@@ -433,6 +433,18 @@ Some bookers recruit under other names: a team member ("Daniel Thompson"), their
 - **A team member who recruits for someone else (14 Dec 2026):** Mumtaz Farah's recruits count for **Monish** (she's on his team, *"Mumtaz - Henrovia Marketing"*). Her own record is switched off (her past weeks keep her name), *"Mumtaz Farah"* is one of Monish's other names, and that week's check-in (Shukri Husein) moved to him. To do the same for someone else: give the team leader their name as an other name, and switch the member's own record off (Team → them → untick **Has access** → Save), or their name at check-in still credits them.
 - Stored in the **Users** tab, column `aliases`, separated by `|`.
 
+## BAs book their own (17 Dec 2026)
+Every booker and presenter now has a **Book Appts** tab of their own (after **Mine**). It shows **only the people they booked**: nobody else's names or mobiles. Admins see what they always saw; the booking team (Angad, Jess, Rubal, Renzy) see everyone's, the BAs' included.
+
+**For a BA:**
+1. **Book Appts → 📅 Book a presentation** → name, mobile, the day → **Which Indeed account did they apply to?** Tap the account (the last one you used is already on), or **＋ Another account** and type it exactly as Indeed shows it (once: it's a button from then on), or **Not from Indeed**.
+2. **Next: send the confirmation** → WhatsApp (or 📱 Text). It opens *"Hey Sam! 👋 It's Nathan from Skye Promotions. You applied with us on Indeed, and you're booked in for your interview 🎉"*, with their link, the day, **"Please come in for 9:45am"**, the address and Google Maps, signed with your first name and the account. **Nothing in it says LINK or JUSS** (only the Google Maps pin does), and neither does the page behind their link.
+3. **22:00 the night before** your phone gets *"📲 N to remind for tomorrow"*: tap it, then **Send** on each one (nothing sends by itself).
+4. **On the day:** when they check in they're yours, whatever name they pick. At 10:30 you hear who didn't come: **💬 Sorry we missed you** (it offers the next two open days) and **📅 Rebook**.
+- You can't book a day the office is closed (24, 25, 28, 31 Dec and 1 Jan this year), and someone another person has already booked says *"already booked in… by someone else. Ask the office"*.
+
+**For the office:** a BA's booking is on your day's list (*"booked by Fiza · Indeed · Skye Promotions"*) with **✅ Mark as confirmed** and **Cancel**, but no send or rebook: *"📱 Fiza sends their own from their phone"*. Your 18:00 reminders alert no longer counts BAs' bookings (theirs is at 22:00). The show-up card (Appts Attended) has a row per BA.
+
 ## Indeed applicants booked by the Indeed sessions (16 Dec 2026)
 Two Claude sessions on Angad's PC (*Indeed : Link marketing* and *Juss Indeed Sales Assistant*) message Indeed applicants and book them in **Book Appts** from Angad's login. **Those bookings are Jess's:** anything booked from Angad's login with "Indeed" as where they applied is saved as booked by **Jess Grace**, and so is their check-in. Jess gets their alerts (the 18:00 reminders list, "just checked in", 10:30 "didn't come"), messages from them are signed Jess, and **they're on the daily, midweek and Week top 5 bulletins** under Jess (her appointments from Mon 14 Dec; other admins' are still left off). Day 1, the new starters' poster and the bell sheets still show them as Office. Rubal's or Renzy's own Indeed bookings stay theirs. This week's earlier ones were moved to Jess on 16 Dec; earlier weeks stay as they were. To change who gets them: `BOOK_CREDIT` at the top of `Code.gs`.
 
