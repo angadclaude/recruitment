@@ -76,8 +76,8 @@ function page(opts) {
   <meta name="theme-color" content="${opts.theme === 'JUSS' ? '#0D2833' : '#17171D'}">
   <meta name="color-scheme" content="only light">
   <meta name="robots" content="noindex, nofollow">
-  <link rel="icon" href="icons/icon-192.png">
-  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/${opts.plain ? 'icon-plain.png' : 'icon-192.png'}">
+  <link rel="apple-touch-icon" href="icons/${opts.plain ? 'icon-plain.png' : 'icon-180.png'}">
   ${staff ? '<link rel="manifest" href="manifest.webmanifest">\n  <meta name="apple-mobile-web-app-capable" content="yes">\n  <meta name="apple-mobile-web-app-title" content="' + APP_NAME + '">\n  <meta name="application-name" content="' + APP_NAME + '">' : ''}
   ${og}
   <link rel="preload" href="fonts/anton-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -122,7 +122,8 @@ const pages = [
   { file: 'b.html', mode: 'booked', theme: 'JUSS', short: true, title: "You're booked in · JUSS Marketing", og: BOOKED_OG('JUSS') },
   { file: 'bl.html', mode: 'booked', theme: 'LINK', short: true, title: "You're booked in · LINK Marketing", og: BOOKED_OG('LINK') },
   // …and …/i/<code> for a BA's own booking (17 Dec): no company in its title, its card or its colours until the page knows the booking
-  { file: 'i.html', mode: 'booked', short: true, title: "You're booked in", og: BOOKED_OG_BA },
+  // plain: its tab icon too (the app's icon is the JUSS and LINK logos)
+  { file: 'i.html', mode: 'booked', short: true, plain: true, title: "You're booked in", og: BOOKED_OG_BA },
 ];
 pages.forEach(p => write(p.file, page(p)));
 
@@ -180,7 +181,7 @@ self.addEventListener('fetch', e => {
 });
 `);
 
-['icon-180.png', 'icon-192.png', 'icon-512.png'].forEach(f => copy(path.join(ASSETS, f), 'icons/' + f));
+['icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-plain.png'].forEach(f => copy(path.join(ASSETS, f), 'icons/' + f));
 ['poster-link.jpg', 'poster-juss.jpg', 'og-link.jpg', 'og-juss.jpg', 'og-app.jpg', 'og-booked-juss.jpg', 'og-booked-link.jpg', 'og-booked-ba.jpg', 'logo-juss.png', 'logo-link.png'].forEach(f => copy(path.join(ASSETS, f), 'img/' + f));
 // The face finder's cascade for the new starters poster (MIT, see img/face-LICENSE.txt)
 copy(path.join(ASSETS, 'face', 'facefinder.bin'), 'img/facefinder.bin');

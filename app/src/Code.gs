@@ -914,8 +914,9 @@ function publicConfig(req) {
   // Anyone who left (CONFIG.HANDOVER) can still be picked by name, as an other name of who took over (typed spellings: matchBooker)
   const hand = handovers(todayStr());
   const bookers = usersAll().filter(u => truthy(u.active) && has(u, 'booker'))
+    // …and never an email address: this list goes to the check-in page, which anyone can open (17 Dec: one person's other names held four)
     .map(u => ({ id: u.id, name: u.name, company: u.company, aliases: aliasesOf(u).concat(hand.filter(x => x.to.id === u.id).map(x => x.names[0]))
-      .filter((a, i, l) => l.findIndex(b => normName(b) === normName(a)) === i) }))  // once each ("Mumtaz Farah" is Monish's other name and his handover, 14 Dec)
+      .filter((a, i, l) => a.indexOf('@') < 0 && l.findIndex(b => normName(b) === normName(a)) === i) }))  // once each ("Mumtaz Farah" is Monish's other name and his handover, 14 Dec)
     .sort((a, b) => a.name.localeCompare(b.name));
   // For "Who ran today's presentation?" on the evaluation: everyone with the Presenter role
   const presenters = usersAll().filter(u => truthy(u.active) && rolesOf(u).indexOf('presenter') >= 0)  // not admins: tick Presenter on anyone who presents
@@ -978,6 +979,11 @@ function checkin(req) {
     if (bk) {  // the booking: they came (read fresh, inside the lock)
       const r = rowOfId('Bookings', bk.id), b = r ? readRow('Bookings', r) : null;
       if (b && b.status === 'booked') { b.status = 'came'; b.candidate_id = c.id; b.came_at = c.created_at; b.updated_at = c.created_at; writeRow('Bookings', b); }
+      // Booked twice for today under the same mobile (a BA and Megan, 17 Dec): the first one made is the one credited (bookingFor),
+      // and the other reads "came" too, so nobody is told they didn't come or sent "sorry we missed you"
+      readTable('Bookings').filter(o => o.id !== bk.id && o.status === 'booked' && o.slot_date === today && o.mobile === mobile).forEach(o => {
+        o.status = 'came'; o.candidate_id = c.id; o.came_at = c.created_at; o.updated_at = c.created_at; writeRow('Bookings', o);
+      });
     }
     return { c: c, isNew: true };
   });
@@ -2061,7 +2067,8 @@ function matchBooker(typed, day) {
 /** Tidy the other names an admin typed; refuse one that already credits someone else (one name = one booker). */
 function checkAliases(list, rec, name, all) {
   const raw = Array.isArray(list) ? list.join('\n') : String(list || '');
-  const out = aliasesOf({ aliases: raw }).filter(a => normName(a) !== normName(name));
+  // An email address isn't a name (other names are shown on the public check-in page): dropped when the person is next saved
+  const out = aliasesOf({ aliases: raw }).filter(a => normName(a) !== normName(name) && a.indexOf('@') < 0);
   if (out.length > 30) throw new Error('That\'s a lot of other names: 30 at most.');
   out.forEach(a => {
     const k = normName(a);
@@ -3204,8 +3211,11 @@ function bookingList(req, u) {
       rows.filter(noPage).forEach(b => { if (!b.confirm_token) b.confirm_token = token().slice(0, 24); if (!b.short_code) b.short_code = bookCode(taken); writeRow('Bookings', b); });
     });
   }
-  // A booker or presenter (ownBook): only the ones they booked, so nobody else's candidates or mobiles (17 Dec)
-  return { items: readTable('Bookings').filter(b => b.status !== 'cancelled' && b.slot_date >= from && bookMine(u, b)).map(bookOut) };
+  // A booker or presenter (ownBook): only the ones they booked, so nobody else's candidates or mobiles (17 Dec).
+  // The booking team: everyone's, but the BAs' own only for an app that knows what they are (req.ba): a phone still on the version from
+  // before would list them as the office's, with the office's wording and a send button on each
+  const team = canBook(u);
+  return { items: readTable('Bookings').filter(b => b.status !== 'cancelled' && b.slot_date >= from && (team ? !!req.ba || !truthy(b.ba) : bookMine(u, b))).map(bookOut) };
 }
 /** The open booking a check-in on this mobile belongs to: the one nearest today (they may come on another day than booked). */
 function bookingFor(mobile, today, name) {
@@ -3316,7 +3326,7 @@ function confirmBooking(req) {
   if (b._new) {
     log(null, 'booking_confirmed', b.candidate_id || '', b.first_name + ' ' + b.last_name + ' · ' + b.slot_date);
     notify([userById(b.booked_by_id)], '✅ ' + b.first_name + ' confirmed ' + DAYS_LONG[weekday(b.slot_date)] + '\'s presentation',
-      bookingName(b) + ' tapped CONFIRM for ' + longDate(b.slot_date) + ' at ' + (b.slot_time || CONFIG.BOOK_TIME) + '.', 'book');
+      bookingName(b) + ' tapped CONFIRM for ' + longDate(b.slot_date) + ' at ' + (truthy(b.ba) ? ampmOf(CONFIG.BA_ARRIVE_TIME) : b.slot_time || CONFIG.BOOK_TIME) + '.', 'book');
   }
   return { confirmed_at: b.confirmed_at };
 }
@@ -3348,7 +3358,7 @@ function saveBooking(req, u) {
       // Where they applied stays unless one is picked (Megan's rebooks are "Hirematic", which isn't one of the chips)
       Object.assign(b, { first_name: first, last_name: last, mobile: mobile, source: BOOK_SOURCES.indexOf(f.source) >= 0 ? f.source : b.source || source, notes: notes, slot_date: day, updated_at: nowStr() });
       if (truthy(b.ba) && f.account !== undefined) b.account = baAccountFor(b.booked_by_id, f.account);  // a BA's: which Indeed account they applied to
-      if (moved) ['confirm_at', 'confirm_by', 'confirm_via', 'confirmed_at', 'confirmed_by', 'remind_at', 'remind_by', 'remind_via', 'missed_at', 'missed_by', 'missed_via'].forEach(k => { b[k] = ''; });
+      if (moved) ['confirm_at', 'confirm_by', 'confirm_via', 'confirmed_at', 'confirmed_by', 'remind_at', 'remind_by', 'remind_via', 'missed_at', 'missed_by', 'missed_via', 'nudged_at'].forEach(k => { b[k] = ''; });
       writeRow('Bookings', b);
       log(u, moved ? 'booking_moved' : 'booking_edited', '', first + ' ' + last + ' → ' + day);
       return bookOut(b);
@@ -3484,7 +3494,9 @@ function remindAlerts(rows, when, day) {
   Object.keys(by).forEach(id => {
     const list = by[id], hy = id === HYRRE_BOOKER_ID, mgr = hy ? hyrreSender() : null;
     // Megan's go to whoever sends them (the office phone); with nobody named for it (since 2 Dec), to Rubal and Jess
-    notify([mgr || userById(id)], '📲 ' + list.length + (hy ? ' of ' + megan + '\'s' : '') + ' to remind for ' + when, DAYS_LONG[weekday(day)] + '\'s ' + CONFIG.BOOK_TIME + ' presentation: ' +
+    // A BA's own people are told 9:45 (the presentation is still BOOK_TIME)
+    notify([mgr || userById(id)], '📲 ' + list.length + (hy ? ' of ' + megan + '\'s' : '') + ' to remind for ' + when, DAYS_LONG[weekday(day)] + '\'s ' +
+      (list.every(b => truthy(b.ba)) ? ampmOf(CONFIG.BA_ARRIVE_TIME) + ' interviews: ' : CONFIG.BOOK_TIME + ' presentation: ') +
       list.map(b => b.first_name + (b.confirmed_at ? ' ✅' : ' ⏳')).join(', ') + '. Tap to send the reminders, signed ' + (hy ? megan : 'by you') + '.', 'bookrem');
   });
 }
@@ -3675,7 +3687,9 @@ function hyrreImport(req) {
       const mobile = normMobile(x.phone) || String(x.phone || '').replace(/[^\d+]/g, '').slice(0, 16);  // not a UK mobile: kept as given
       let b = mine[key];
       if (!b) {  // also booked from Book Appts (same mobile, same day): that booking is this one, not a second
-        b = rows.filter(r => !r.hyrre_id && r.status === 'booked' && r.slot_date === day && mobile && r.mobile === mobile)[0];
+        // (never a BA's own booking, 17 Dec: theirs stays theirs to move, cancel and message; Megan's is a second booking, and at
+        // check-in the first one made is credited and both read "came")
+        b = rows.filter(r => !r.hyrre_id && !truthy(r.ba) && r.status === 'booked' && r.slot_date === day && mobile && r.mobile === mobile)[0];
         // Rebooked here after missing this one, and Hyrre's rebook link used as well: one booking, on Hyrre's day (it texts them for it)
         const ours = b ? [] : rows.filter(r => !r.hyrre_id && r.status !== 'cancelled' && hyrreRootOf(r, rows) === id);
         const came = ours.filter(r => r.status === 'came');

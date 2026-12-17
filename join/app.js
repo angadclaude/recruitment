@@ -1,4 +1,4 @@
-window.APP_VERSION = '206dbcb4';
+window.APP_VERSION = 'ed1a47d2';
 
 (function () {
 'use strict';
@@ -898,7 +898,8 @@ function startBooked() {
     // (only those two answers: a server hiccup leaves the page they already have alone)
     const gone = !e.retry && /link has expired|been rebooked/.test(e.message);
     if (gone) store.del(key);
-    if (!quick || gone) $app.innerHTML = logos(56) + '<div class="card center"><div class="big-emoji">🔗</div><p>' + h(e.message) + '</p></div>';
+    // A BA's link (…/i/<code>): never the company logos, expired or not
+    if (!quick || gone) $app.innerHTML = (/\/i\/[a-z0-9]{6,12}\/?$/.test(location.pathname) ? '' : logos(56)) + '<div class="card center"><div class="big-emoji">🔗</div><p>' + h(e.message) + '</p></div>';
   });
 }
 function renderBooked(w, keepScroll) {
@@ -1014,7 +1015,7 @@ function setSync(d) {
 function fetchWeek(we, extra) {
   if (S.inflight[we] && !extra) return S.inflight[we];
   setSync(1);
-  const req = Object.assign({ weekEnding: we }, extra || {});
+  const req = Object.assign({ weekEnding: we, ba: 1 }, extra || {});  // ba: this version knows a BA's own bookings (the booking team are only sent them then)
   const p = call('bundle', req).catch(e => {
     if (!/Unknown action/.test(e.message)) throw e;
     // Google code not updated yet: build the same bundle from the older requests (slower, still works).
@@ -3795,9 +3796,20 @@ function bookSend(b, kind, label) {
     a(sms ? 'whatsapp' : 'sms', sms ? '💬 WhatsApp' : '📱 Text instead', 'tx') + '</span>';
 }
 // Any booking message opened (WhatsApp / Messages): who sent it, when, how. Not on WhatsApp = their next one goes by text too.
+/** A tap on a send button records the message as sent, because on a phone it opens WhatsApp or Messages with it ready. Not for a
+ *  BA's booking on a computer (17 Dec): there the button only copies the message and opens an empty chat, and a BA's AI assistant
+ *  books from a laptop. Nothing is "sent" until they say so ("✓ Pasted and sent"), so a click-through never leaves a candidate with no
+ *  confirmation and their BA with no alert. The office's own bookings behave as before. */
+function bookAutoSent(b) { return !(IS_DESKTOP && bookBA(b)); }
 document.addEventListener('click', e => {
   const a = e.target.closest && e.target.closest('[data-bks]'); if (!a) return;
   const b = bookById(a.dataset.bks), kind = a.dataset.kind, via = a.dataset.via === 'sms' ? 'sms' : 'whatsapp'; if (!b) return;
+  if (!bookAutoSent(b) && !a.dataset.sure) {
+    const box = a.closest('.tsend, .bksend2') || a.parentNode;
+    if (box && !box.parentNode.querySelector('.bksure')) box.insertAdjacentHTML('afterend', '<button type="button" class="btn sm ghost block bksure" style="margin-top:8px" data-bks="' + h(b.id) + '" data-kind="' + h(kind) + '" data-via="' + via + '" data-sure="1">✓ Pasted and sent it</button>');
+    return;
+  }
+  if (a.dataset.sure) a.outerHTML = '<span class="pill green bksured">✓ Sent by you · ' + h(londonNow().slice(11, 16)) + '</span>';
   b[kind + '_at'] = londonNow(); b[kind + '_by'] = S.me.user.name; b[kind + '_via'] = via;
   if (via === 'sms') b.no_whatsapp = 'TRUE';
   saveCache();
@@ -3817,7 +3829,7 @@ document.addEventListener('click', e => {
 function openBooking(id) {
   const show = () => { try { bookSheet(id); } catch (ex) { console.error(ex); toast('Couldn\'t open that booking: ' + ex.message); } };
   if (bookById(id)) return show();
-  call('bookingList', {}).then(r => { S.bookings = { items: r.items, at: Date.now() }; saveCache(); if (bookById(id)) show(); else toast('That booking has gone. Pull down to refresh.'); })
+  call('bookingList', { ba: 1 }).then(r => { S.bookings = { items: r.items, at: Date.now() }; saveCache(); if (bookById(id)) show(); else toast('That booking has gone. Pull down to refresh.'); })
     .catch(ex => toast(ex.message));
 }
 /** The Book Appts tab (Jess, Rubal, Angad): 📅 Book, then a day at a time (‹ ›, like Today) or the whole week in one go
@@ -4073,6 +4085,7 @@ function bookSendSheet(b, kind) {
     '<div class="label muted" style="margin:10px 2px 6px">What they\'ll get</div><div class="waprev">' + (bookHasCard(msg) ? bookCardHtml(b) : '') + waHtml(msg) + '</div>' +
     '<button class="btn ghost block" id="bkdone">Done</button>');
   back.querySelectorAll('[data-bks]').forEach(a => a.addEventListener('click', () => setTimeout(() => {
+    if (!bookAutoSent(b)) return;  // a BA's on a computer: sent when they say so
     const s = back.querySelector('#bksent'); if (s) s.innerHTML = '<span class="pill green">✓ Sent by you · ' + h(londonNow().slice(11, 16)) + '</span>';
   }, 300)));
 }
@@ -4091,7 +4104,7 @@ function bookConfSheet() {
       '<div class="sub">' + h(fmt(b.slot_date)) + (b.account ? ' · ' + h(b.account) : '') + '</div></div>' + bookSend(b, 'confirm') + '</div>').join('') + '</div>' +
     '<button class="btn ghost block" id="bkdone" style="margin-top:14px">Done</button>');
   back.querySelectorAll('[data-bks]').forEach(a => a.addEventListener('click', () => {
-    setTimeout(() => { const b = bookById(a.dataset.bks); if (!b) return; (a.closest('.tsend') || a).outerHTML = sent(b); back.querySelector('#bkprog').textContent = prog(); }, 300);  // after WhatsApp / Messages has opened
+    setTimeout(() => { const b = bookById(a.dataset.bks); if (!b || !bookAutoSent(b)) return; (a.closest('.tsend') || a).outerHTML = sent(b); back.querySelector('#bkprog').textContent = prog(); }, 300);  // after WhatsApp / Messages has opened
   }));
 }
 /** Reminders for one day, one after another: tap send, WhatsApp opens with it ready (signed by you), come back, next one. */
@@ -4115,7 +4128,7 @@ function bookRemindSheet(date) {
   back.querySelectorAll('[data-bks]').forEach(a => a.addEventListener('click', () => {
     if (!items.some(x => x.id === a.dataset.bks)) return;
     // The booking as it is now: coming back from WhatsApp refreshes the list, so the one this sheet opened with is an old copy
-    setTimeout(() => { const b = bookById(a.dataset.bks); if (!b) return; (a.closest('.tsend') || a).outerHTML = sent(b); back.querySelector('#bkprog').textContent = prog(); }, 300);  // after WhatsApp / Messages has opened
+    setTimeout(() => { const b = bookById(a.dataset.bks); if (!b || !bookAutoSent(b)) return; (a.closest('.tsend') || a).outerHTML = sent(b); back.querySelector('#bkprog').textContent = prog(); }, 300);  // after WhatsApp / Messages has opened
   }));
 }
 /** One booking: who, when, what's been sent, and what you can do next. */

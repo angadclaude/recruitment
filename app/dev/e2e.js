@@ -698,6 +698,7 @@ async function fillEval(p) {
   ok(JSON.stringify(vj.rewrites) === '[{"source":"/b/:code","destination":"/b.html"},{"source":"/bl/:code","destination":"/bl.html"},{"source":"/i/:code","destination":"/i.html"}]' && /<base href="\/">/.test(bookedPages['b.html']) &&
     /<base href="\/">/.test(bookedPages['bl.html']) && /<base href="\/">/.test(iHtml) && !/<base /.test(bookedPages['booked.html']) && /\(\?:bl\?\|i\)\\\/\(\[a-z0-9\]\{6,12\}\)/.test(bookedPages['b.html']) &&
     metaOf(iHtml, 'og:image') === PUBLIC + 'img/og-booked-ba.jpg' && metaOf(iHtml, 'og:description') === 'Tap to confirm you\'re coming.' && !/JUSS|LINK|Rubal|Jess/.test(iHtml.split('<body')[0]) &&
+    /<link rel="icon" href="icons\/icon-plain\.png">/.test(iHtml) && !/icon-192|icon-180/.test(iHtml) && /icon-192\.png/.test(bookedPages['b.html']) &&  // its tab icon too: the app's is the two logos
     ['og-booked-juss.jpg', 'og-booked-link.jpg', 'og-booked-ba.jpg'].every(f => { const n = fs.statSync(path.join(__dirname, '..', '..', 'join', 'img', f)).size; return n > 10000 && n < 300000; }),
     'the short link: vercel.json sends /b/<code> to b.html, /bl/<code> to bl.html and a BA\'s /i/<code> to i.html (no company or host in its head or card), which load from the app\'s root and read the code from the address; the card pictures are built, under 300 KB');
   const appHtml = await (await fetch(APP + 'index.html')).text();

@@ -72,5 +72,14 @@ const booked = co => {
     await p.screenshot({ path: out, type: 'jpeg', quality: 88 });
     console.log('wrote ' + out + ' (' + Math.round(fs.statSync(out).size / 1024) + ' KB)');
   }
+  // The tab icon of a BA's booking page (…/i/<code>): a tick on the card's dark blue, no logo (the app's own icon is the JUSS and LINK logos)
+  if (only === 'ba' || !only) {
+    const ip = await b.newPage({ viewport: { width: 192, height: 192 } });
+    await ip.setContent('<!doctype html><html><body style="margin:0;width:192px;height:192px;background:#1B2230;display:grid;place-items:center">' +
+      '<svg width="120" height="120" viewBox="0 0 24 24" fill="none" stroke="#A9B9FF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></body></html>');
+    const out = path.join(ASSETS, 'icon-plain.png');
+    await ip.screenshot({ path: out, type: 'png' });
+    console.log('wrote ' + out);
+  }
   await b.close();
 })().catch(e => { console.error(e); process.exit(1); });

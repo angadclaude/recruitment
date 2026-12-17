@@ -734,9 +734,18 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   ok(/^The office is closed on Friday 25th December\. Pick another day\.$/.test(await refused(fiza, 'saveBooking', { booking: { first_name: 'Lee', mobile: '07700900504', slot_date: '2026-12-25' } })),
     'a BA can\'t book a day the office is shut: "The office is closed on Friday 25th December. Pick another day."');
   await api(fiza, 'bookingAction', { id: lnk.id, act: 'cancel' });
-  const fl = (await api(fiza, 'bookingList', {})).items, nl = (await api(nathan, 'bookingList', {})).items, jl = (await api(jess, 'bookingList', {})).items;
+  const fl = (await api(fiza, 'bookingList', {})).items, nl = (await api(nathan, 'bookingList', {})).items, jl = (await api(jess, 'bookingList', { ba: 1 })).items;
   ok(fl.length === 1 && fl[0].id === zara.id && nl.length === 0 && jl.some(b => b.id === zara.id) && jl.some(b => b.id === kofi.id) && jl.some(b => b.booked_by === 'Rubal Oshan'),
     'Fiza sees only Zara (Ama cancelled by her); Nathan nobody (he hasn\'t booked anyone); Jess still sees everyone\'s, Fiza\'s and Hasini\'s included');
+  const oldApp = (await api(jess, 'bookingList', {})).items, oldBun = (await api(jess, 'bundle', {})).bookings, newBun = (await api(jess, 'bundle', { ba: 1 })).bookings;
+  ok(oldApp.length > 0 && !oldApp.some(b => b.ba === 'TRUE') && !oldBun.some(b => b.ba === 'TRUE') && newBun.some(b => b.id === zara.id),
+    'a phone still on the app from before this isn\'t sent the BAs\' bookings at all (it would list them as the office\'s, with the office\'s wording): only this version asks for them');
+  // A BA's link that's been cancelled: "This link has expired", and still no company logos
+  const xpg0 = await (await browser.newContext(PHONE)).newPage();
+  await xpg0.goto(BASE + '/join/i/' + lnk.short_code); await xpg0.waitForSelector('.big-emoji');
+  ok(/This link has expired/.test(await xpg0.innerText('body')) && !(await xpg0.$('img')) && /icons\/icon-plain\.png/.test(await xpg0.getAttribute('link[rel=icon]', 'href')) && noCo(await xpg0.innerText('body')),
+    'a BA\'s link once the booking is cancelled: "This link has expired…", no logos; and the tab\'s icon is the plain tick, not the JUSS and LINK logos');
+  await xpg0.context().close();
   const fbun = await api(fiza, 'bundle', {});
   ok(fbun.bookings.length === 1 && fbun.bookings[0].id === zara.id && fbun.hyrre === undefined && fbun.applicants === undefined && meF.book.hyrre === null,
     'Fiza\'s bundle: her one booking, no Hyrre and no website applicants');
@@ -831,6 +840,27 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
     'the alert opens her send list, "📨 Confirmations · 0 of 2 sent" (Zara, Tom); a red 2 on her Book Appts tab and "📨 Send 2 confirmations" on the page');
   await shot(cpg, 'b-own-confirmations');
   await cpg.context().close();
+  // The day moved: its messages start again, and so does the alert
+  q0 = (await getJson('/dev/pushes')).length;
+  await setTime('2026-11-06T13:25:00+00:00');
+  await api(fiza, 'saveBooking', { booking: { id: tomB.id, first_name: 'Tom', last_name: 'Reed', mobile: '07700900505', slot_date: '2026-11-11', account: 'Henrovia Marketing' } });
+  await setTime('2026-11-06T13:40:00+00:00'); await post('/dev/run', { fn: 'keepWarm' }); await post('/dev/run', { fn: 'keepWarm' });
+  const ng2 = nudges(await pushesSince(q0));
+  ok(ng2.length === 1 && to(ng2, fizaId).length === 1 && ng2[0].body.contents.en === 'Tom (Wednesday) is booked in but hasn\'t had the confirmation yet. Tap to send it, signed by you.',
+    'Tom moved to Wednesday: the new day needs its own confirmation, so she\'s alerted again, once ("Tom (Wednesday)…")');
+  // On a computer (where a BA's AI books) a click on WhatsApp only copies the message: nothing is "sent" until they say so
+  const deskCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await deskCtx.addInitScript(t => { try { if (!localStorage.getItem('lr_tok')) localStorage.setItem('lr_tok', JSON.stringify(t)); } catch (e) {} }, fiza);
+  const deskPg = await deskCtx.newPage(); await deskPg.goto(APP + 'index.html?c=bookconf'); await deskPg.waitForSelector('.sheet [data-bks][data-kind=confirm]');
+  await deskPg.click('.sheet .trow:has-text("Tom Reed") a[data-bks][data-via=whatsapp]'); await deskPg.waitForSelector('.sheet .bksure');
+  await deskPg.waitForTimeout(700);
+  const tomNow = (await api(fiza, 'bookingList', {})).items.find(b => b.id === tomB.id);
+  ok(!tomNow.confirm_at && /0 of 2 sent/.test(await deskPg.innerText('.sheet')) && /Pasted and sent it/.test(await deskPg.innerText('.sheet .bksure')),
+    'on a laptop, WhatsApp on Tom\'s confirmation copies it and opens the chat, and it is NOT recorded as sent: "0 of 2 sent", with "✓ Pasted and sent it" to tap once it has gone');
+  await deskPg.click('.sheet .bksure'); await deskPg.waitForSelector('.sheet .bksured');
+  let tsent = null; for (let i = 0; i < 25 && !(tsent && tsent.confirm_at); i++) { tsent = (await api(fiza, 'bookingList', {})).items.find(b => b.id === tomB.id); await deskPg.waitForTimeout(200); }
+  ok(!!tsent.confirm_at && tsent.confirm_by === 'Fiza Iqbal', 'tapped: now it\'s recorded as sent by her');
+  await deskCtx.close();
   await api(fiza, 'bookingAction', { id: zara.id, act: 'sent', kind: 'confirm', via: 'whatsapp' });
   // 22:00 the night before, not 18:00 (the office's 18:00 is unchanged); someone booked that evening is in it, someone reminded that day isn't
   let p0 = (await getJson('/dev/pushes')).length;
@@ -847,7 +877,7 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   await setTime('2026-11-08T22:05:00+00:00'); await post('/dev/run', { fn: 'keepWarm' }); await post('/dev/run', { fn: 'keepWarm' });
   ev = await pushesSince(p0);
   const fr = to(ev, fizaId).filter(p => /to remind for tomorrow/.test(p.body.headings.en));
-  ok(fr.length === 1 && fr[0].body.headings.en === '📲 2 to remind for tomorrow' && /Ivy ⏳/.test(fr[0].body.contents.en) && /Zara ⏳/.test(fr[0].body.contents.en) && /signed by you/.test(fr[0].body.contents.en) &&
+  ok(fr.length === 1 && fr[0].body.headings.en === '📲 2 to remind for tomorrow' && /Ivy ⏳/.test(fr[0].body.contents.en) && /Zara ⏳/.test(fr[0].body.contents.en) && /signed by you/.test(fr[0].body.contents.en) && /^Monday's 9:45am interviews: /.test(fr[0].body.contents.en) &&
     /\?c=bookrem$/.test(fr[0].body.web_url) && !to(ev, hasId).some(p => /to remind/.test(p.body.headings.en)) && !!ivy.id,
     '22:00 the night before: Fiza gets one "📲 2 to remind for tomorrow" (Zara, and Ivy booked at 20:00); Hasini none (she sent Kofi\'s already)');
   const rpg = await as(fiza, APP + 'index.html?c=bookrem');
@@ -860,7 +890,10 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   await shot(rpg, 'b-own-remind', true);
   await rpg.context().close();
   // 🌅 08:00 on the day: who's confirmed and who isn't
+  const c1 = (await getJson('/dev/pushes')).length;
   await api('', 'confirmBooking', { t: zara.confirm_token });
+  const zcf = to(await pushesSince(c1), fizaId)[0];
+  ok(zcf && zcf.body.headings.en === '✅ Zara confirmed Monday\'s presentation' && /tapped CONFIRM for Monday 9th November at 9:45am\.$/.test(zcf.body.contents.en), 'Zara taps CONFIRM: Fiza hears "…for Monday 9th November at 9:45am."');
   const mornings = l => l.filter(x => /^🌅 Today/.test(x.body.headings.en));
   p0 = (await getJson('/dev/pushes')).length;
   await setTime('2026-11-09T07:55:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
@@ -918,6 +951,13 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   ok(kre.booked_by === 'Hasini Perera' && kre.company === 'JUSS' && kre.ba === 'TRUE' && hl.find(b => b.id === kofi.id).status === 'no_show' && hl.length === 2 &&
     ire.booked_by === 'Fiza Iqbal' && ire.ba === 'TRUE' && ire.account === 'Skye Promotions' && ire.company === 'LINK' && ire2.slot_date === '2026-11-12' && ire2.account === 'Skye Promotions',
     'Hasini rebooks Kofi for Wednesday: still hers, the missed one stays a no-show; Ivy rebooked by Jess is still Fiza\'s, with her account (Skye Promotions), and Fiza can move her');
+  // Other names go to the public check-in page: never an email address (one already stored isn't sent; a new one isn't kept)
+  await post('/dev/eval', { js: `(() => { const u = usersAll().filter(x => x.name === 'Hasini Perera')[0]; u.aliases = 'Northgate Promotions | someone.private@example.com'; writeRow('Users', u); delete MEMO.Users; return 1; })()` });
+  const pcH = (await api('', 'publicConfig', {})).bookers.find(b => b.name === 'Hasini Perera');
+  const hu = (await api(angad, 'listUsers')).users.find(x => x.name === 'Hasini Perera');
+  const saved = await api(angad, 'saveUser', { user: Object.assign({}, hu, { aliases: ['Northgate Promotions', 'another.one@example.com'] }) });
+  ok(JSON.stringify(pcH.aliases) === '["Northgate Promotions"]' && !/@/.test(JSON.stringify(saved.aliases || saved.user && saved.user.aliases || (await api(angad, 'listUsers')).users.find(x => x.name === 'Hasini Perera').aliases)),
+    'someone\'s other names with an email address among them: the check-in page is sent "Northgate Promotions" only, and an address typed in as a name isn\'t kept');
   // Friday's roundup: a BA's own bookings for the week; the admins' show-up card keeps the office's numbers and has a table for the BAs
   p0 = (await getJson('/dev/pushes')).length;
   await setTime('2026-11-13T15:05:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
