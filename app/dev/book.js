@@ -728,6 +728,9 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
     'Hasini (JUSS) books Kofi with no account: JUSS\'s; a BA\'s are always their own company\'s, whatever the note says (Kofi\'s "Indeed · Link…", Ama\'s "Indeed · JUSS…")');
   ok(JSON.stringify((await api(fiza, 'me')).book.accounts) === '["Zohra Marketing","Skye Promotions"]' && (await api(jess, 'me')).book.accounts.length === 0,
     'her form remembers the accounts she\'s booked from, newest first (Zohra Marketing, Skye Promotions); the booking team has none');
+  const noor = await api(fiza, 'saveBooking', { booking: { first_name: 'Noor', last_name: 'Aziz', mobile: '07700900507', slot_date: '2026-11-12', source: 'Indeed', account: 'skye  PROMOTIONS' } });
+  ok(noor.account === 'Skye Promotions' && (await api(fiza, 'me')).book.accounts.length === 2, 'typed in other capitals and spacing ("skye  PROMOTIONS", as an AI might): saved as the account she already has, "Skye Promotions", not a third one');
+  await api(fiza, 'bookingAction', { id: noor.id, act: 'cancel' });
   ok(/^The office is closed on Friday 25th December\. Pick another day\.$/.test(await refused(fiza, 'saveBooking', { booking: { first_name: 'Lee', mobile: '07700900504', slot_date: '2026-12-25' } })),
     'a BA can\'t book a day the office is shut: "The office is closed on Friday 25th December. Pick another day."');
   await api(fiza, 'bookingAction', { id: lnk.id, act: 'cancel' });
@@ -781,7 +784,7 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   await fpg.evaluate(() => { const b = document.querySelector('.sheet-back'); if (b) b.remove(); });
   await fpg.click('#bookNew'); await fpg.waitForSelector('#bksave');
   const ft = await fpg.innerText('.sheet');
-  ok(/Which Indeed account did they apply to\?/.test(ft) && await fpg.$eval('.chips[data-name=bkacct] .chip.on', c => c.dataset.v) === 'Zohra Marketing' &&
+  ok(/Which Indeed account did they apply to\?/.test(ft) && await fpg.$eval('.chips[data-name=bkacct] .chip.on', c => c.dataset.v) === 'Skye Promotions' &&
     /Not from Indeed/.test(ft) && /Signed by you \(Fiza\)\. They're asked to come in for 9:45am, and your reminder alert comes at 22:00 the night before\. When they check in they're yours\./.test(ft),
     'her form: "Which Indeed account did they apply to?" with the last one already on (one tap), "＋ Another account", "Not from Indeed"; come in for 9:45am, reminder at 22:00');
   // A new account typed once, then it's a chip

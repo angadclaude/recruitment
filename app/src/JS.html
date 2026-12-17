@@ -4020,7 +4020,8 @@ function bookForm(pre, mode) {
     const btn = box.querySelector('#bksave'); busy(btn, true, 'Booking…');
     call('saveBooking', { booking: f }).then(b => {
       bookUpsert(b);
-      if (f.account) { try { localStorage.setItem('lr_bkacct', f.account); } catch (e) {} if ((cfg.accounts || []).indexOf(f.account) < 0) cfg.accounts = [f.account].concat(cfg.accounts || []); }
+      // The account as the server kept it (the spelling they've used before), remembered for next time
+      if (b.account) { try { localStorage.setItem('lr_bkacct', b.account); } catch (e) {} if ((cfg.accounts || []).indexOf(b.account) < 0) cfg.accounts = [b.account].concat(cfg.accounts || []); }
       if (mode === 'rebook') bookUpsert(Object.assign({}, pre, { status: 'no_show' }));
       if (pre.applicant_id) webDrop(pre.applicant_id);  // booked: off the website applicants' card
       bookSendSheet(b, 'confirm');

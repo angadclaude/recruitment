@@ -3337,7 +3337,7 @@ function saveBooking(req, u) {
       const moved = b.slot_date !== day;
       // Where they applied stays unless one is picked (Megan's rebooks are "Hirematic", which isn't one of the chips)
       Object.assign(b, { first_name: first, last_name: last, mobile: mobile, source: BOOK_SOURCES.indexOf(f.source) >= 0 ? f.source : b.source || source, notes: notes, slot_date: day, updated_at: nowStr() });
-      if (truthy(b.ba) && f.account !== undefined) b.account = baAccount(f.account);  // a BA's: which Indeed account they applied to
+      if (truthy(b.ba) && f.account !== undefined) b.account = baAccountFor(b.booked_by_id, f.account);  // a BA's: which Indeed account they applied to
       if (moved) ['confirm_at', 'confirm_by', 'confirm_via', 'confirmed_at', 'confirmed_by', 'remind_at', 'remind_by', 'remind_via', 'missed_at', 'missed_by', 'missed_via'].forEach(k => { b[k] = ''; });
       writeRow('Bookings', b);
       log(u, moved ? 'booking_moved' : 'booking_edited', '', first + ' ' + last + ' → ' + day);
@@ -3366,7 +3366,7 @@ function saveBooking(req, u) {
       source: hy ? old.source : web ? WEB_SOURCE : source, notes: notes, slot_date: day, slot_time: CONFIG.BOOK_TIME, company: own ? (old && old.company) || (u.company === 'LINK' || u.company === 'JUSS' ? u.company : CONFIG.BOOK_CO) : bookCompany(hy ? null : old, source, notes), status: 'booked', confirm_token: token().slice(0, 24),
       rebook_of: old ? old.id : '', no_whatsapp: old ? old.no_whatsapp : '', updated_at: nowStr(), short_code: bookCode(bookCodes(readTable('Bookings'))),
       // A BA's own (17 Dec): marked, so their messages, page, 22:00 alert and 9:45 follow; a rebook keeps the account they applied to
-      ba: own || baKeep ? 'TRUE' : '', account: own || baKeep ? baAccount(f.account) || (old ? old.account || '' : '') : '',
+      ba: own || baKeep ? 'TRUE' : '', account: own || baKeep ? baAccountFor(baKeep ? old.booked_by_id : u.id, f.account) || (old ? old.account || '' : '') : '',
     });
     if (ap) { Object.assign(ap, { status: 'booked', booking_id: b.id, closed_at: '', closed_by: '', closed_why: '', updated_at: nowStr() }); writeRow('Applicants', ap); }
     log(u, old ? 'booking_rebooked' : 'booking', '', first + ' ' + last + ' → ' + day + (web ? ' (from the website)' : '') + (baKeep ? ' (still ' + old.booked_by + '\'s)' : cr && cr.id !== u.id ? ' (credited to ' + cr.name + ')' : ''));
@@ -3412,6 +3412,14 @@ function baAccounts(u) {
   readTable('Bookings').filter(b => b.booked_by_id === u.id && b.account).reverse().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))  // newest saved first, also within a minute
     .forEach(b => { const k = b.account.toLowerCase(); if (!seen[k] && out.length < 8) { seen[k] = 1; out.push(b.account); } });
   return out;
+}
+/** The account as this BA has it already, if they've booked from it before in other capitals or spacing ("skye  promotions" →
+ *  "Skye Promotions"): a BA's AI types it each time, and one account must stay one account. A different name stays different. */
+function baAccountFor(id, s) {
+  const a = baAccount(s), key = x => String(x).toLowerCase().replace(/[^a-z0-9]+/g, '');
+  if (!a) return '';
+  const had = readTable('Bookings').filter(b => b.booked_by_id === id && b.account && key(b.account) === key(a)).pop();
+  return had ? had.account : a;
 }
 function officeClosed(day) { return (CONFIG.CLOSED_DAYS || []).indexOf(day) >= 0; }
 /** act: sent (kind confirm · remind · missed, via whatsapp · sms) · yes (they replied YES) · cancel. */
