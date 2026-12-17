@@ -284,6 +284,10 @@ const FIRST = [
   ok(/booked by Jess · Teamtailor/.test(lRow) && /Not confirmed/.test(lRow), 'Leah (booked in the app by Jess) still works as before');
   const kp = JSON.stringify(await rp.$$eval('.kpis .kpi', l => l.map(k => [k.querySelector('b').dataset.n, k.querySelector('span').textContent])));  // the final numbers (they count up)
   ok(kp === '[["2","Booked"],["0","Confirmed"],["2","Not confirmed"],["1","Not sent"]]', 'today\'s numbers: approved in Hyrre isn\'t confirmed (Aisha hasn\'t tapped CONFIRM), only Leah not sent: ' + kp);
+  // Where they came from (Angad, 17 Dec 2026): Megan's on a Hyrre row of their own, the team's Teamtailor one under Other
+  const hsp = await rp.$$eval('.bksplit tr[data-from]', l => l.map(r => [r.dataset.from].concat([...r.querySelectorAll('td')].slice(1).map(t => t.textContent))));
+  ok(JSON.stringify(hsp) === '[["hyrre","1","0","1","0"],["other","1","0","1","1"]]' && /^🤖 Hyrre/.test(await rp.textContent('.bksplit tr[data-from=hyrre] td')),
+    'under today\'s tiles: 🤖 Hyrre 1 (Aisha: not confirmed, nothing for us to send) and 🏢 Other 1 (Leah: not sent), adding up to the tiles: ' + JSON.stringify(hsp));
   // Rubal's own phone (Angad, 9 Nov: she sent one signed Megan from it): Megan's aren't hers to send
   await rp.click('[data-bkrem="2026-10-29"]'); await rp.waitForSelector('.bksheet [data-bks]');
   const remList = await rp.innerText('.bksheet');
