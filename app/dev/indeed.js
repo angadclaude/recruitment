@@ -171,8 +171,35 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   await setTime('2026-12-18T09:45:00+00:00'); await come(lia2, 'Lia');
   const lc = (await api(from, 'listDay', { date: '2026-12-18' })).items.find(x => /^Lia/.test(x.full_name));
   ok(lia2.company === 'LINK' && lia2.booked_by === her.name && lc.brand === 'LINK' && lc.booker_name === her.name, 'a Link no-show rebooked stays LINK\'s and hers; and checked in, the thank-you is LINK\'s');
-  const pay = await api(from, 'payReport', { weekEnding: '2026-12-20' });
-  ok(!pay.rows.some(r => r.name === her.name), 'and the incentive list has no ' + first + ' on it');
+  // Appts Attended (Angad, 17 Dec: "I can't see them updating. We've had more appointments than what I can see there"): her own row from
+  // that week, counted, with no target; the incentive figures and Monday's email still count bookers only
+  const pay = await api(from, 'payReport', { weekEnding: '2026-12-20' }), jr = pay.rows.find(r => r.name === her.name), nr = pay.rows.find(r => r.name === nathan.name);
+  const payOld = await api(from, 'payReport', { weekEnding: '2026-12-13' });
+  ok(jr && jr.admin === true && jr.active === false && jr.net === 6 && jr.attended === 7 && nr && !nr.admin && !payOld.rows.some(r => r.name === her.name),
+    'Appts Attended has a row for ' + first + ' from that week: ' + (jr ? jr.net + ' appointments, ' + jr.attended + ' checked in' : 'none') + ', marked no incentive; the week before has none, as it was');
+  await ctx.clock.setSystemTime(new Date(Date.now() + CLOCK_OFF)); await p.close(); p = await open();
+  await p.click('.tabbar button[data-tab=pay]'); await p.waitForSelector('.payrow.payadmin');
+  const prow = await p.innerText('.payrow.payadmin'), psum = await p.innerText('#page');
+  ok(new RegExp('^·\\s*' + her.name).test(prow.trim()) && /Indeed · no incentive/.test(prow) && /7 checked in/.test(prow) && !/\/5/.test(prow) && !(await p.$('.payrow.payadmin .bar')) &&
+    /HIT 5/i.test(psum) && /0\/1/.test(psum) && /except Jess, whose appointments \(the Indeed sessions'\) have a row of their own, with no target/.test(psum),
+    'on the page: "' + her.name + ' · Indeed · no incentive · 7 checked in", no rank, no bar, no "/5"; "Hit 5" still counts bookers only (0/1)');
+  await p.screenshot({ path: path.join(SHOTS, '6-appts-attended.png'), fullPage: true });
+  const m0 = (await getJson('/dev/pushes')).length;
+  await setTime('2026-12-21T09:05:00+00:00'); await post('/dev/run', { fn: 'mondayPayReportEmail' });
+  const mon = (await getJson('/dev/pushes')).slice(m0).find(x => /Recruitment incentive report/.test(x.body.headings.en));
+  ok(mon && /^0 of 1 bookers hit 5 net\./.test(mon.body.contents.en), 'Monday\'s incentive report counts bookers only: "' + (mon ? mon.body.contents.en : '') + '"');
+  // An Indeed booking's appointment stays hers: nobody but the rule's owner moves one, and one moved before is put back, once
+  const lid = lc.id, moved = () => api(from, 'getCandidate', { id: lid }).then(c => c.booker_name);
+  const no = await api(other, 'reassignBooker', { id: lid, booker_id: nathan.id }).then(() => '', e => e.message);
+  ok(no === 'Lia came from an Indeed booking, and those are ' + first + '\'s (Angad\'s rule, for the bulletin and everywhere). Only ' + me.name.split(' ')[0] + ' can move one.' && await moved() === her.name,
+    'another admin can\'t move it off her: "' + no + '"');
+  await ev("(() => { const c = readTable('Candidates').filter(x => x.id === '" + lid + "')[0], n = usersAll().filter(u => u.name === 'Nathan Mcgrath')[0]; c.booker_id = n.id; c.booker_name = n.name; writeRow('Candidates', c); " +
+    "PropertiesService.getScriptProperties().deleteProperty('INDEED_BACK_TO_JESS'); delete MEMO.Candidates; return 1; })()");
+  await post('/dev/run', { fn: 'keepWarm' });
+  const back = JSON.parse(await ev("JSON.stringify(readTable('Log').filter(l => l.action === 'reassign' && l.candidate_id === '" + lid + "').map(l => l.detail))")).pop();
+  ok(await moved() === her.name && /^Nathan Mcgrath → /.test(back) && /whoever it was moved to\)$/.test(back), 'one moved to someone else before this (as on the morning of 17 Dec) goes back to her, once: "' + back + '"');
+  await api(from, 'reassignBooker', { id: lid, booker_id: nathan.id }); await post('/dev/run', { fn: 'keepWarm' });
+  ok(await moved() === nathan.name, me.name.split(' ')[0] + ' himself can still move one, and it stays where he put it');
 
   await browser.close();
   require('./watch').report(pageErrors); passed++;

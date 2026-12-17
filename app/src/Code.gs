@@ -1532,6 +1532,11 @@ function reassignBooker(req, u) {
     const b = userById(req.booker_id);
     if (!b) throw new Error('Booker not found');
     if (c.booker_id === b.id) return shape(c, u);
+    // An appointment from the Indeed sessions stays with whoever those are credited to (Jess), whoever the candidate picked and
+    // whichever sign-in booked it (Angad, 17 Dec 2026, after two were moved to someone else by hand that morning). Only he moves one.
+    const held = creditHeld(c);
+    if (held && b.id !== held.to.id && !namedAs(u, held.rule.by)) throw new Error(String(c.full_name).split(' ')[0] + ' came from an Indeed booking, and those are ' + held.to.name.split(' ')[0] +
+      '\'s (Angad\'s rule, for the bulletin and everywhere). Only ' + String(held.rule.by).split(' ')[0] + ' can move one.');
     const before = c.booker_name || c.booker_typed, oldId = c.booker_id, was = coachOf(userById(c.booker_id)), now = coachOf(b);
     c.booker_id = b.id; c.booker_name = b.name; followCompany(c, b.company);
     writeRow('Candidates', c);
@@ -1544,6 +1549,41 @@ function reassignBooker(req, u) {
   });
 }
 
+/** A check-in that came from a booking a CONFIG.BOOK_CREDIT rule credits to someone (the Indeed sessions' → Jess): { rule, to }, else null.
+ *  Not Hyrre's, and only while the booking is still that person's. */
+function creditHeld(c) {
+  if (!c.booking_id) return null;
+  const r = rowOfId('Bookings', c.booking_id), bk = r ? readRow('Bookings', r) : null;
+  if (!bk || bk.hyrre_id) return null;
+  const rule = (CONFIG.BOOK_CREDIT || []).filter(x => normName(x.source) === normName(bk.source))[0];
+  const to = rule ? usersAll().filter(x => truthy(x.active) && namedAs(x, rule.to))[0] : null;
+  return rule && to && bk.booked_by_id === to.id ? { rule: rule, to: to } : null;
+}
+/** Once (Angad, 17 Dec 2026: "They should be credited to Jess, whether they've been booked from whichever account… I can't see them
+ *  updating"): that morning the two who came from Indeed bookings were credited to Jess at check-in and then moved to someone else by
+ *  hand. Every check-in from a booking the rule credits to her, from Mon 14 Dec, that isn't hers goes back to her (creditHeld stops it
+ *  happening again). Never before 17 Dec, so the test runs' days aren't touched. */
+function indeedBackToJess() {
+  if (todayStr() < '2026-12-17') return;
+  const p = PropertiesService.getScriptProperties();
+  if (p.getProperty('INDEED_BACK_TO_JESS')) return;
+  withLock(() => {
+    if (p.getProperty('INDEED_BACK_TO_JESS')) return;
+    let n = 0;
+    readTable('Candidates').filter(c => c.booking_id && c.attended_date >= '2026-12-14').forEach(c => {
+      const held = creditHeld(c);
+      if (!held || c.booker_id === held.to.id) return;
+      const old = userById(c.booker_id), was = coachOf(old), now = coachOf(held.to), before = c.booker_name || c.booker_typed, oldId = c.booker_id;
+      c.booker_id = held.to.id; c.booker_name = held.to.name; followCompany(c, held.to.company); writeRow('Candidates', c);
+      readTable('Availability').filter(a => a.candidate_id === c.id && (!a.coach_id || a.coach_id === oldId || (was && a.coach_id === was.id))).forEach(a => {
+        a.coach_id = now ? now.id : ''; a.coach_name = now ? now.name : held.to.name; writeRow('Availability', a);
+      });
+      log({ name: 'App' }, 'reassign', c.id, before + ' → ' + held.to.name + ' (Angad, 17 Dec: an Indeed booking\'s appointment is ' + held.to.name.split(' ')[0] + '\'s, whoever it was moved to)');
+      n++;
+    });
+    p.setProperty('INDEED_BACK_TO_JESS', nowStr() + ' · ' + n + ' check-ins');
+  });
+}
 /** { LINK: {id, name, email}, JUSS: {...} }: who sends each company's thank-you WhatsApp. */
 function thanksTeam() {
   const out = {};
@@ -1616,11 +1656,17 @@ function payReport(req, u) {
   const we = req.weekEnding || weekEnding(todayStr());
   const rows = readTable('Candidates').filter(c => c.week_ending === we);
   const by = {}, admin = {};
+  // An admin whose appointments count like a booker's (CONFIG.BULLETIN_NOT_OFFICE: Jess, the Indeed sessions' appointments) has a row of
+  // their own here too, from that week on (Angad, 17 Dec 2026, on Appts Attended: "I can't see them updating. We've had more appointments
+  // than what I can see there"). No incentive: admin = true, and never "active", so the row is only there in a week they have someone.
+  const shown = {};
+  (CONFIG.BULLETIN_NOT_OFFICE || []).forEach(e => { if (!(e.since && we < weekEnding(e.since))) usersAll().filter(x => namedAs(x, e.name)).forEach(x => { shown[x.id] = true; }); });
   usersAll().forEach(b => {
-    if (isAdmin(b)) { admin[b.id] = true; return; }
-    if (!has(b, 'booker') && !rows.some(c => c.booker_id === b.id)) return;  // no longer a booker: the weeks they booked still read as they happened
+    if (isAdmin(b) && !shown[b.id]) { admin[b.id] = true; return; }
+    if (!shown[b.id] && !has(b, 'booker') && !rows.some(c => c.booker_id === b.id)) return;  // no longer a booker: the weeks they booked still read as they happened
     by[b.id] = { booker_id: b.id, name: b.name, company: b.company, active: truthy(b.active) && earnsIncentive(b) && has(b, 'booker'),
       attended: 0, net: 0, excluded: [], outcomes: 0, late: 0, missing: 0 };
+    if (isAdmin(b)) by[b.id].admin = true;
   });
   const unassigned = [];
   rows.forEach(c => {
@@ -2770,7 +2816,7 @@ function mondayPayReportEmail() {
   const admins = usersAll().filter(x => isAdmin(x) && truthy(x.active));
   if (!admins.length) return;
   const rep = payReport({ weekEnding: lastWe }, admins[0]);
-  const active = rep.rows.filter(r => r.attended > 0);
+  const active = rep.rows.filter(r => r.attended > 0 && !r.admin);  // an admin's row (Jess's Indeed appointments) earns nothing
   const hit = active.filter(r => r.net >= rep.target).length;
   notify(admins, '💷 Recruitment incentive report — w/e ' + lastWe,
     hit + ' of ' + active.length + ' bookers hit ' + rep.target + ' net. ' + active.reduce((n, r) => n + r.late, 0) + ' late outcomes.' +
@@ -2792,6 +2838,7 @@ function keepWarm() {
   try { renzyJoins(); } catch (e) { console.error(e); }  // once, from 3 Dec 2026
   try { mumtazToMonish(); } catch (e) { console.error(e); }  // once, from 14 Dec 2026
   try { indeedToJess(); } catch (e) { console.error(e); }  // once, from 16 Dec 2026
+  try { indeedBackToJess(); } catch (e) { console.error(e); }  // once, from 17 Dec 2026
   try { linkIndeedCompany(); } catch (e) { console.error(e); }  // once, from 16 Dec 2026
   try { maybeAvailReminder(); } catch (e) { console.error(e); }
   try { maybeDay1Results(); } catch (e) { console.error(e); }

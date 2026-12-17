@@ -1922,24 +1922,26 @@ function viewPay(quiet) {
   else {
     const p = d.pay;
     const rows = p.rows.filter(r => r.attended > 0 || isAdmin());
-    const hit = rows.filter(r => r.net >= p.target).length;
+    // r.admin: an admin whose appointments have a row of their own (Jess's from the Indeed sessions, Angad 17 Dec): counted, never a target
+    const earn = rows.filter(r => !r.admin), hit = earn.filter(r => r.net >= p.target).length, rankOf = r => earn.indexOf(r);
     const late = rows.reduce((n, r) => n + r.late, 0), missing = rows.reduce((n, r) => n + r.missing, 0);
     // Attended this week = the Friday poster's weekly total and the PDF's: the bookers' net, plus anyone booked by an admin
     // (no incentive) or with no booker yet. Under the list, the sum that gets there (Angad, 26 Oct: the numbers add up).
     const wk = (d.items || []).filter(c => counted(c) && !c.pay_reason), onBoard = {}; p.rows.forEach(r => { onBoard[r.booker_id] = 1; });
     const byAdmin = wk.filter(c => c.booker_id && !onBoard[c.booker_id]).length, noBk = wk.filter(c => !c.booker_id).length, bookersNet = rows.reduce((n, r) => n + r.net, 0);
-    body = (isAdmin() ? '<div class="hero">' + FX + '<div class="label">Team this week</div>' + kpis([[wk.length, 'Attended'], [hit + '/' + rows.filter(r => r.attended).length, 'Hit ' + p.target],
+    body = (isAdmin() ? '<div class="hero">' + FX + '<div class="label">Team this week</div>' + kpis([[wk.length, 'Attended'], [hit + '/' + earn.filter(r => r.attended).length, 'Hit ' + p.target],
       [late, 'Late', late > 0], [missing, 'No outcome', missing > 0]]) + '</div>' +
       '<button class="btn ghost block" id="payPdf" style="margin:12px 0">📄 Appointments total w/e ' + h(fmt(S.week)) + ': per BA per day (PDF)</button>' : '') +
-      '<div class="list">' + (rows.length ? rows.map((r, i) => '<div class="payrow" data-i="' + i + '"><div class="rank' + (i < 3 && r.net ? ' top' + (i + 1) : '') + '">' + (i + 1) + '</div>' +
+      '<div class="list">' + (rows.length ? rows.map((r, i) => '<div class="payrow' + (r.admin ? ' payadmin' : '') + '" data-i="' + i + '"><div class="rank' + (!r.admin && rankOf(r) < 3 && r.net ? ' top' + (rankOf(r) + 1) : '') + '">' + (r.admin ? '·' : rankOf(r) + 1) + '</div>' +
         '<div class="main"><div class="name">' + h(r.name) + ' <span class="co ' + h(r.company) + '">' + h(r.company) + '</span></div>' +
-        '<div class="bar' + (r.net >= p.target ? ' done' : '') + '"><i style="width:' + Math.min(100, r.net / p.target * 100) + '%"></i></div>' +
-        '<div class="pills">' + (r.late ? '<span class="pill amber">' + r.late + ' late</span>' : '') + (r.missing ? '<span class="pill red">' + r.missing + ' no outcome</span>' : '') + '<span class="pill">' + r.attended + ' checked in</span></div>' +
+        (r.admin ? '' : '<div class="bar' + (r.net >= p.target ? ' done' : '') + '"><i style="width:' + Math.min(100, r.net / p.target * 100) + '%"></i></div>') +
+        '<div class="pills">' + (r.admin ? '<span class="pill blue">Indeed · no incentive</span>' : '') + (r.late ? '<span class="pill amber">' + r.late + ' late</span>' : '') + (r.missing ? '<span class="pill red">' + r.missing + ' no outcome</span>' : '') + '<span class="pill">' + r.attended + ' checked in</span></div>' +
         '<div class="small muted excl" hidden>' + (r.excluded.length ? r.excluded.map(x => h(x.name) + ': ' + h(x.why)).join('<br>') : 'Nothing excluded') + '</div></div>' +
-        '<div class="net"><b>' + r.net + '</b><span>/' + p.target + '</span></div></div>').join('') : empty('💷', 'No appointments this week.')) + '</div>' +
+        '<div class="net"><b>' + r.net + '</b>' + (r.admin ? '' : '<span>/' + p.target + '</span>') + '</div></div>').join('') : empty('💷', 'No appointments this week.')) + '</div>' +
       (isAdmin() && (byAdmin || noBk) ? '<p class="small addsup" id="paySum">Bookers ' + bookersNet + (byAdmin ? ' + booked by admins ' + byAdmin : '') + (noBk ? ' + no booker yet ' + noBk : '') + ' = <b>' + wk.length + ' attended</b></p>' : '') +
       '<p class="hint">Net ' + p.target + ' attended, Mon–Fri, rated by the presenter. Doesn\'t count: under 18, not eligible to work self-employed, seen in the last 6 months, removed by admin (a walk out still counts). ' +
-        (isAdmin() ? 'Admins don\'t earn the incentive, so people you book aren\'t on here. ' : '') + 'Tap a row for details. Outcomes due ' + fmtTs(p.deadline) + '.</p>' +
+        (isAdmin() ? 'Admins don\'t earn the incentive, so people you book aren\'t on here' + (rows.some(r => r.admin) ? ', except ' + rows.filter(r => r.admin).map(r => firstOf(r.name)).join(' and ') +
+          ', whose appointments (the Indeed sessions\') have a row of their own, with no target' : '') + '. ' : '') + 'Tap a row for details. Outcomes due ' + fmtTs(p.deadline) + '.</p>' +
       (p.unassigned.length ? '<div class="section-h">No confirmed booker <span>' + p.unassigned.length + '</span></div><div class="list">' + p.unassigned.map(x => '<button class="item" data-id="' + h(x.id) + '"><span class="av">?</span><div class="main"><div class="name">' + h(x.name) + '</div><div class="sub">Typed "' + h(x.typed || '—') + '" · tap to assign</div></div><span class="chev">›</span></button>').join('') + '</div>' : '') +
       (isAdmin() ? showupCard(p.showup) + presenterFunnel(d.items || []) : '');
   }
@@ -4666,11 +4668,11 @@ function payPdf(we, d) {
   // minus the non qualifiers (not eligible, repeat, removed by admin), the same number as the poster and the incentive's net
   // (Angad, 26 Oct). The non qualifiers have their own column, so attended + non qualifiers = everyone who came in.
   const att = items.filter(c => counted(c) && days.indexOf(c.attended_date) >= 0);
-  const netOf = {}; p.rows.forEach(r => { netOf[r.booker_id] = r.net; });
+  const netOf = {}, noTarget = {}; p.rows.forEach(r => { netOf[r.booker_id] = r.net; if (r.admin) noTarget[r.booker_id] = 1; });  // noTarget: an admin's row (Jess's Indeed appointments): counted, never "hit 5"
   const line = (id, name, co, group) => {
     const l = att.filter(c => (c.booker_id || '') === id), net = l.filter(c => !c.pay_reason);
     return { name: name, co: co, group: group, per: days.map(x => net.filter(c => c.attended_date === x).length), total: net.length,
-      nq: l.length - net.length, wo: l.filter(c => c.rag === 'W').length, hit: id && netOf[id] !== undefined && netOf[id] >= p.target };
+      nq: l.length - net.length, wo: l.filter(c => c.rag === 'W').length, hit: id && netOf[id] !== undefined && !noTarget[id] && netOf[id] >= p.target };
   };
   const bookers = p.rows.map(r => line(r.booker_id, r.name, r.company, r.company === 'JUSS' ? 0 : r.company === 'LINK' ? 1 : 2));
   // People booked by admins (no incentive) and check-ins with no confirmed booker: on the grid too, so every day adds up
