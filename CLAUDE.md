@@ -391,6 +391,7 @@ Once availability is filled in, the new starters go into the **NEW STARTS** sect
   - e2e "availability" tests it on both back ends (the fake bell books are in `gas.js` `__books`; `/dev/bell` runs the cron step).
 
 ## Data fixes Angad asked for
+- **17 Dec 2026, the HF bell sheet, by hand (his "rectify this as well", on the alert about it):** one starter had waited since Wed 16 Dec 18:01 for an empty row under NEW STARTS - SLOUGH (tab WE 20.12.26: all 7 rows taken, two of them by the starters moved to TMM that morning, whom the "moved campaign" alert had asked the admins to clear). Through the Sheets connector I cleared columns A and B of those two rows only (their "BA AC · BA AC · S" stayed, no scores were in them; both are on the TMM sheet), and the app put the waiting starter on at its next run, 17:30. **A bell sheet is the team's own: only touch one by hand when he asks, re-read the rows first, and clear names and leader only, never rows, day cells or formulas.** The same evening all three bell sheets still stopped at WE 20.12.26: next week's tab is made by the team (told to him).
 - **26 Oct 2026:** Fiza's 2 appointments that day were Angad's (he entered them under her by mistake). Angad moved both himself (candidate → **Booker** → Angad → **Save**, `reassignBooker`, which also moves the candidate's company to the booker's). The rest of that week is automatic (`HANDOVER`, above). Her earlier candidates stay hers, and their alerts go to Angad (the PR #140 move was undone on 27 Oct, see Rules).
 
 ## Done: Megan's bookings from Hyrre (27 Oct 2026)
