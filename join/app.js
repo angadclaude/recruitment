@@ -1,4 +1,4 @@
-window.APP_VERSION = '1e43a1d9';
+window.APP_VERSION = '9331fe99';
 
 (function () {
 'use strict';
@@ -3636,17 +3636,34 @@ function bookOk(b) { return !!b.confirmed_at; }
  *  website, a referral…). */
 function bookFrom(b) { return /indeed/i.test(b.source || '') ? 'indeed' : bookFromHyrre(b) ? 'hyrre' : 'other'; }
 const BOOK_FROM = [['indeed', '🔎 Indeed'], ['hyrre', '🤖 Hyrre'], ['other', '🏢 Other']];
-/** The split under the day's or week's tiles, for the office: a row per place they came from (only those with anyone), the same columns
- *  as the tiles, so each column adds up to the tile above it. Other says what it holds ("Website, Teamtailor"). */
-function bookSplit(l, cols) {
-  if (!canBook() || !l.length) return '';
-  const rows = BOOK_FROM.map(f => ({ key: f[0], label: f[1], l: l.filter(b => bookFrom(b) === f[0]) })).filter(x => x.l.length);
-  const srcs = x => x.key !== 'other' ? '' : '<div class="small muted">' + h(pdfTally(x.l, b => b.source || 'not said')) + '</div>';
-  return '<div class="card tight bksplit"><table class="sutab"><tr><th>From</th>' + cols.map(c => '<th>' + c[0] + '</th>').join('') + '</tr>' +
-    rows.map(x => '<tr data-from="' + x.key + '"><td>' + x.label + srcs(x) + '</td>' + cols.map(c => '<td>' + c[1](x.l) + '</td>').join('') + '</tr>').join('') + '</table></div>';
+/** How a list of bookings splits: the office's by where they came from (Indeed / Hyrre / Other, only those with anyone); a BA's own by
+ *  the Indeed account they booked from, most first ("Not from Indeed" for none): Angad, 17 Dec, "the same should be able to be seen by
+ *  the BAs on their accounts daily and weekly". */
+function bookGroups(l) {
+  if (canBook()) return BOOK_FROM.map(f => ({ key: f[0], icon: f[1].split(' ')[0], name: f[1].split(' ')[1], l: l.filter(b => bookFrom(b) === f[0]) })).filter(x => x.l.length);
+  const by = {}; l.forEach(b => { const k = bookBA(b) ? b.account || '' : ''; (by[k] = by[k] || []).push(b); });
+  return Object.keys(by).sort((a, b) => by[b].length - by[a].length || a.localeCompare(b)).map(k => ({ key: k ? 'account' : 'none', icon: k ? '🔎' : '', name: k || 'Not from Indeed', l: by[k] }));
 }
+/** The split under the day's or week's tiles: a row per group (bookGroups), the same columns as the tiles, so each column adds up to
+ *  the tile above it. The office's Other says what it holds ("Website, Teamtailor"). A BA with one account has no table (the tiles
+ *  are that account's), only the note. */
+function bookSplit(l, cols, note) {
+  if (!l.length || !(canBook() || ownBook())) return '';
+  const rows = bookGroups(l), ba = !canBook();
+  if (ba && rows.length < 2) return note ? '<p class="hint bksnote">' + h(note) + '</p>' : '';
+  const srcs = x => x.key !== 'other' ? '' : '<div class="small muted">' + h(pdfTally(x.l, b => b.source || 'not said')) + '</div>';
+  return '<div class="card tight bksplit' + (cols.length > 4 ? ' c5' : '') + '"><table class="sutab"><tr><th>' + (ba ? 'Account' : 'From') + '</th>' + cols.map(c => '<th>' + c[0] + '</th>').join('') + '</tr>' +
+    rows.map(x => '<tr data-from="' + x.key + '"><td>' + (x.icon ? x.icon + ' ' : '') + h(x.name) + srcs(x) + '</td>' + cols.map(c => '<td>' + c[1](x.l) + '</td>').join('') + '</tr>').join('') + '</table>' +
+    (note ? '<p class="small muted bksnote">' + h(note) + '</p>' : '') + '</div>';
+}
+/** Show-up so far (Angad, 17 Dec 2026: "on the weekly totals, I want to be able to see the show up percentage"): came out of everyone
+ *  whose day has been (came + didn't come), so the days still to come don't pull it down; '–' before anyone's day. The same sum as the
+ *  PDF's "Show-up (days so far)". */
+function bookShowUp(l) { const o = bookOrder(l), n = o.came.length + o.missed.length; return n ? Math.round(o.came.length / n * 100) + '%' : '–'; }
 /** "Indeed 9, Hyrre 5, Other 1" (the PDF). */
-function bookFromTally(l) { return BOOK_FROM.map(f => [f[1].split(' ')[1], l.filter(b => bookFrom(b) === f[0]).length]).filter(x => x[1]).map(x => x[0] + ' ' + x[1]).join(', '); }
+function bookFromTally(l, pct) {
+  return bookGroups(l).map(x => x.name + ' ' + x.l.length + (pct && bookShowUp(x.l) !== '–' ? ' (' + bookShowUp(x.l) + ')' : '')).join(', ');
+}
 /** Who booked them, short: "Jess", or "Megan Hyrre" in full (she isn't on the team). */
 function bookBy(b) { const n = String(b.booked_by || ''); return n === (bookCfg().hyrreBy || 'Megan Hyrre') ? n : n.split(' ')[0]; }
 function bookDaysTo(ymd) { return Math.round((D(ymd) - D(S.me.today)) / 86400000); }
@@ -3934,7 +3951,7 @@ function bookDayHtml(day) {
     '<button class="iconbtn" id="bknext" aria-label="Next day"' + (next > r.to ? ' disabled' : '') + '>›</button></div>';
   if (!l.length) return nav + bookPdfBtn(weekEndingOf(day)) + empty('📅', 'Nobody booked for ' + h(fmtLong(day)) + (after ? '.' : ' yet.')) + bas;
   const unconfOf = x => bookOrder(x).due.filter(b => !bookOk(b)).length, unsentOf = x => bookOrder(x).due.filter(b => !b.confirm_at && !bookHy(b)).length;
-  const unconf = unconfOf(l), unsent = unsentOf(l), pct = x => Math.round(bookOrder(x).came.length / x.length * 100) + '%';
+  const unconf = unconfOf(l), unsent = unsentOf(l), pct = bookShowUp;
   return nav + bookPdfBtn(weekEndingOf(day)) + (after ? kpis([[l.length, 'Booked'], [o.came.length, 'Came'], [o.missed.length, 'Didn\'t come', o.missed.length > 0], [pct(l), 'Show-up']]) +
         bookSplit(l, [['Booked', x => x.length], ['Came', x => bookOrder(x).came.length], ['Didn\'t come', x => bookOrder(x).missed.length], ['Show-up', pct]])
       : kpis([[l.length, 'Booked'], [l.filter(bookOk).length, 'Confirmed'], [unconf, 'Not confirmed', unconf > 0], [unsent, 'Not sent', unsent > 0]]) +
@@ -3950,15 +3967,16 @@ function bookWeekHtml(we) {
     '<button class="iconbtn" id="bkwnext" aria-label="Next week"' + (addDays(we, 1) > r.to ? ' disabled' : '') + '>›</button></div>';
   if (!l.length) return nav + bookPdfBtn(we) + empty('📅', 'Nobody booked for this week yet.') + bas;
   const all = bookOrder(l);
-  return nav + bookPdfBtn(we) + kpis([[l.length, 'Booked'], [l.filter(bookOk).length, 'Confirmed'], [all.came.length, 'Came'], [all.missed.length, 'Didn\'t come', all.missed.length > 0]]) +
-    bookSplit(l, [['Booked', x => x.length], ['Confirmed', x => x.filter(bookOk).length], ['Came', x => bookOrder(x).came.length], ['Didn\'t come', x => bookOrder(x).missed.length]]) +
+  return nav + bookPdfBtn(we) + kpis([[l.length, 'Booked'], [l.filter(bookOk).length, 'Confirmed'], [all.came.length, 'Came'], [all.missed.length, 'Didn\'t come', all.missed.length > 0], [bookShowUp(l), 'Show-up']]) +
+    bookSplit(l, [['Booked', x => x.length], ['Confirmed', x => x.filter(bookOk).length], ['Came', x => bookOrder(x).came.length], ['Didn\'t come', x => bookOrder(x).missed.length], ['Show-up', bookShowUp]],
+      all.due.length && all.came.length + all.missed.length ? 'Show-up = came out of everyone whose day has been (' + all.due.length + ' still to come).' : '') +
     [0, 1, 2, 3, 4].map(i => addDays(mon, i)).map(day => {
       const dl = l.filter(b => b.slot_date === day).sort(bookByName); if (!dl.length) return '';
       const o = bookOrder(dl), n = bookDaysTo(day);
       // Short dates and the Remind button on a line of its own, like All's day headers: a phone is too narrow for both
       const rem = bookRemBtn(day, o, true);
       return '<div class="section-h bkdayh"><b data-bkday="' + day + '">' + h(fmt(day)) + (n === 0 ? ' · today' : n === 1 ? ' · tomorrow' : '') + '</b><span>' + dl.length + ' booked · ' +
-          (bookAfter(day) ? o.came.length + ' came' : dl.filter(bookOk).length + ' confirmed') + '</span></div>' + (rem ? '<div class="bkremw">' + rem + '</div>' : '') +
+          (bookAfter(day) ? o.came.length + ' came · ' + bookShowUp(dl) : dl.filter(bookOk).length + ' confirmed') + '</span></div>' + (rem ? '<div class="bkremw">' + rem + '</div>' : '') +
         '<div class="list alist">' + o.due.concat(o.missed, o.came).map(bookRow).join('') + '</div>';
     }).join('') + bas;
 }
@@ -4807,7 +4825,7 @@ function bookPdf(we) {
     sub: 'Everyone booked into a ' + fmt12(bookCfg().time) + ' presentation after their call (Mon-Fri), confirmed or not, and who came  |  ' + bookCfg().co + ' Marketing',
     boxes: [[l.length, 'Booked'], [conf, 'Confirmed', 'green'], [l.length - conf, 'Not confirmed', l.length > conf ? 'amber' : ''], [all.came.length, 'Came', 'green'],
       [all.missed.length, 'Didn\'t come', all.missed.length ? 'red' : ''], [happened ? Math.round(all.came.length / happened * 100) + '%' : '-', 'Show-up\n(days so far)']],
-    line: l.length ? 'From: ' + bookFromTally(l) + '  ·  Booked by: ' + pdfTally(l, bookBy) + '  ·  Applied via: ' + pdfTally(l, b => b.source) + '  ·  Still to come: ' + all.due.length : '',
+    line: l.length ? (canBook() ? 'From' : 'By account') + (happened ? ' (show-up so far): ' : ': ') + bookFromTally(l, true) + '  ·  Booked by: ' + pdfTally(l, bookBy) + '  ·  Applied via: ' + pdfTally(l, b => b.source) + '  ·  Still to come: ' + all.due.length : '',
     cols: [['#', 18], ['Name', 112], ['Mobile', 68], ['Booked by', 64], ['Applied via', 62], ['Confirmed', 80], ['Came?', 119]],
     groups: [0, 1, 2, 3, 4].map(i => addDays(mon, i)).map(day => {
       const dl = l.filter(b => b.slot_date === day).sort(bookByName), o = bookOrder(dl);

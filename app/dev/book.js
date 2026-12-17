@@ -222,8 +222,11 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
     '› this week in one go, like All: Tuesday then Wednesday, everyone booked, 📲 Remind on the days still to come');
   await shot(jp, 'b1-week', true);
   const spW = await splitNow(jp), tW = await tilesNow(jp), headW = await jp.$$eval('.bksplit th', l => l.map(x => x.textContent).join('|'));
-  ok(headW === 'From|Booked|Confirmed|Came|Didn\'t come' && spW.map(r => r[0]).join() === 'indeed,other' && spW[0][2] === '2' && addsUp(tW, spW, 4),
-    'the week has the split too (Booked · Confirmed · Came · Didn\'t come): Indeed 2 (Ollie, then his rebook), adding up to the week\'s tiles');
+  const tWl = await jp.$$eval('.kpis .kpi', l => l.map(k => k.querySelector('b').textContent + ' ' + k.querySelector('span').textContent)), noteW = await jp.textContent('.bksnote');
+  const dayW = await jp.textContent('.bkdayh:has([data-bkday="2026-10-27"]) span');
+  ok(headW === 'From|Booked|Confirmed|Came|Didn\'t come|Show-up' && spW.map(r => r[0]).join() === 'indeed,other' && spW[0][2] === '2' && addsUp(tW, spW, 4) &&
+    tWl[4] === '50% Show-up' && spW[0][6] === '0%' && spW[1][6] === '100%' && noteW === 'Show-up = came out of everyone whose day has been (1 still to come).' && /^2 booked · 1 came · 50%$/.test(dayW.trim()),
+    'the week: Booked · Confirmed · Came · Didn\'t come and a Show-up tile (Angad, 17 Dec: "the show up percentage"): 50% (1 of the 2 whose day has been; Wednesday\'s still to come isn\'t counted), Indeed 0%, Other 100%, and Tuesday\'s line says "' + dayW.trim() + '"');
   // Like the All tab's (Angad, 23 Oct): the week as a PDF, who was booked and who came
   ok((await jp.textContent('.bkpdf')).trim() === '📄 Booked appointments w/e Sun 1 Nov (PDF)', 'Week: "📄 Booked appointments w/e Sun 1 Nov (PDF)", like the All tab\'s');
   await jp.click('.bkpdf'); await jp.waitForSelector('.pdfprev #pdfgo');
@@ -234,7 +237,7 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   const bRaw = fs.readFileSync(bPath, 'latin1'), bHas = s => bRaw.includes('(' + s.replace(/[\\()]/g, '\\$&') + ') Tj');
   ok(bTitle === 'Booked Appointments w-e 01.11.2026' && bdl.suggestedFilename() === 'Booked Appointments w-e 01.11.2026.pdf' && /\/Title \(Booked Appointments w-e 01\.11\.2026\)/.test(bRaw) &&
     bHas('Booked appointments · week ending Sunday 1 November 2026') && bHas('Tuesday 27 October') && bHas('Wednesday 28 October') &&
-    bHas('Sam Carter') && bHas('Came 09:40') && bHas('Didn\'t come (rebooked)') && bHas('Expected') && bHas('Show-up') && bHas('Came?') && /From: Indeed 2, Other 1/.test(bRaw),
+    bHas('Sam Carter') && bHas('Came 09:40') && bHas('Didn\'t come (rebooked)') && bHas('Expected') && bHas('Show-up') && bHas('Came?') && bRaw.includes('(From \\(show-up so far\\): Indeed 2 \\(0%\\), Other 1 \\(100%\\)'),
     '📄 → "Booked Appointments w-e 01.11.2026.pdf": a table per day, confirmed or not, Sam came 09:40, Ollie didn\'t come (rebooked), Wednesday\'s expected');
   let bTxt = ''; try { bTxt = require('child_process').execFileSync('pdftotext', ['-layout', bPath, '-'], { encoding: 'utf8' }); } catch (e) { bTxt = ''; }
   if (bTxt) fs.writeFileSync(`${SHOTS}/b10-booked-week.txt`, bTxt);
@@ -927,6 +930,22 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   await setTime('2026-11-09T10:35:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
   const dc = await pushesSince(p0), hm = to(dc, hasId).find(p => /didn't come today/.test(p.body.headings.en)), fm = to(dc, fizaId).find(p => /didn't come today/.test(p.body.headings.en));
   ok(hm && /Kofi/.test(hm.body.contents.en) && fm && /Ivy/.test(fm.body.contents.en) && !/Zara/.test(fm.body.contents.en), 'at 10:30 Hasini hears Kofi didn\'t come, Fiza hears Ivy didn\'t (Zara came)');
+  // The same numbers on a BA's own Book Appts, day and week (Angad, 17 Dec: "the same should be able to be seen by the BAs on their
+  // accounts daily and weekly"): the day's show-up once the 10:00 is over, the week's, and the week split by her Indeed accounts
+  const fwp = await as(fiza);
+  await fwp.click('.tabbar button[data-tab=book]'); await fwp.waitForSelector('.kpis .kpi');
+  const kp = pg => pg.$$eval('.kpis .kpi', l => l.map(k => (k.querySelector('b').dataset.n || k.querySelector('b').textContent) + ' ' + k.querySelector('span').textContent).join(' | '));
+  const fDay = await kp(fwp), fDaySplit = !!(await fwp.$('.bksplit'));
+  await fwp.click('[data-bkmode=week]'); await fwp.waitForSelector('#bkwprev');
+  const fWk = await kp(fwp), fHead = await fwp.$$eval('.bksplit th', l => l.map(x => x.textContent).join('|'));
+  const fRows = await fwp.$$eval('.bksplit tr[data-from]', l => l.map(r => [...r.querySelectorAll('td')].map(t => t.textContent.trim()).filter((x, i) => i !== 2).join(' ')));
+  const fNote = await fwp.textContent('.bksnote'), fLine = (await fwp.textContent('.bkdayh:has([data-bkday="2026-11-09"]) span')).trim();
+  await shot(fwp, 'b-own-week', true);
+  ok(fDay === '2 Booked | 1 Came | 1 Didn\'t come | 50% Show-up' && !fDaySplit && /^3 Booked \| \d Confirmed \| 1 Came \| 1 Didn't come \| 50% Show-up$/.test(fWk) &&
+    fHead === 'Account|Booked|Confirmed|Came|Didn\'t come|Show-up' && JSON.stringify(fRows) === '["🔎 Skye Promotions 2 1 1 50%","🔎 Henrovia Marketing 1 0 0 –"]' &&
+    fNote === 'Show-up = came out of everyone whose day has been (1 still to come).' && fLine === '2 booked · 1 came · 50%' && noCo(await fwp.innerText('.bksplit')),
+    'Fiza\'s own Book Appts has them too: Monday "' + fDay + '" (one account that day, so no table); her week "' + fWk + '", split by her Indeed accounts (' + fRows.join(' · ') + ')');
+  await fwp.context().close();
   const kpg = await as(hasini);
   await kpg.click('.tabbar button[data-tab=book]'); await kpg.waitForSelector('.bkrow a[data-kind=missed][data-via=whatsapp]');
   const kmiss = textOf(await kpg.getAttribute('.bkrow a[data-kind=missed][data-via=whatsapp]', 'href'));
