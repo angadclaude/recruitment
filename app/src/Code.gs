@@ -900,8 +900,9 @@ function publicConfig(req) {
   // Anyone who left (CONFIG.HANDOVER) can still be picked by name, as an other name of who took over (typed spellings: matchBooker)
   const hand = handovers(todayStr());
   const bookers = usersAll().filter(u => truthy(u.active) && has(u, 'booker'))
+    // …and never an email address: this list goes to the check-in page, which anyone can open (17 Dec: one person's other names held four)
     .map(u => ({ id: u.id, name: u.name, company: u.company, aliases: aliasesOf(u).concat(hand.filter(x => x.to.id === u.id).map(x => x.names[0]))
-      .filter((a, i, l) => l.findIndex(b => normName(b) === normName(a)) === i) }))  // once each ("Mumtaz Farah" is Monish's other name and his handover, 14 Dec)
+      .filter((a, i, l) => a.indexOf('@') < 0 && l.findIndex(b => normName(b) === normName(a)) === i) }))  // once each ("Mumtaz Farah" is Monish's other name and his handover, 14 Dec)
     .sort((a, b) => a.name.localeCompare(b.name));
   // For "Who ran today's presentation?" on the evaluation: everyone with the Presenter role
   const presenters = usersAll().filter(u => truthy(u.active) && rolesOf(u).indexOf('presenter') >= 0)  // not admins: tick Presenter on anyone who presents
@@ -2089,7 +2090,8 @@ function matchBooker(typed, day) {
 /** Tidy the other names an admin typed; refuse one that already credits someone else (one name = one booker). */
 function checkAliases(list, rec, name, all) {
   const raw = Array.isArray(list) ? list.join('\n') : String(list || '');
-  const out = aliasesOf({ aliases: raw }).filter(a => normName(a) !== normName(name));
+  // An email address isn't a name (other names are shown on the public check-in page): dropped when the person is next saved
+  const out = aliasesOf({ aliases: raw }).filter(a => normName(a) !== normName(name) && a.indexOf('@') < 0);
   if (out.length > 30) throw new Error('That\'s a lot of other names: 30 at most.');
   out.forEach(a => {
     const k = normName(a);

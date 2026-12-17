@@ -708,6 +708,16 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
     sum(wsu.bySource.rows, r => r.week.booked) === wsu.booked && sum(wsu.bySource.rows, r => r.week.came) === wsu.came,
     'show-up by where they applied has a "Website" row: 2 booked (Sam, Omar), 1 came (Sam checked in); the rows still add up to the card');
 
+  // Other names go to the public check-in page: never an email address (one already stored isn't sent; a new one isn't kept). 17 Dec
+  await post('/dev/eval', { js: `(() => { const u = readTable('Users').filter(x => x.name === 'Fiza Iqbal')[0]; u.aliases = 'Northgate Promotions | someone.private@example.com'; writeRow('Users', u);
+    usersChanged(); return 1; })()` });
+  const pcF = (await api('', 'publicConfig', {})).bookers.find(b => b.name === 'Fiza Iqbal');
+  const fu = (await api(angad, 'listUsers')).users.find(x => x.name === 'Fiza Iqbal');
+  await api(angad, 'saveUser', { user: Object.assign({}, fu, { aliases: ['Northgate Promotions', 'another.one@example.com'] }) });
+  const fu2 = (await api(angad, 'listUsers')).users.find(x => x.name === 'Fiza Iqbal');
+  ok(JSON.stringify(pcF.aliases) === '["Northgate Promotions"]' && /someone\.private@/.test(JSON.stringify(fu.aliases)) && JSON.stringify(fu2.aliases) === '["Northgate Promotions"]',
+    'someone\'s other names with an email address among them: the check-in page is sent "Northgate Promotions" only, and an address typed in as a name isn\'t kept');
+
   await browser.close();
   require('./watch').report(pageErrors); passed++;
 
