@@ -240,7 +240,7 @@ Someone stuck later (email slow, in Spam, or "too many codes")? Same thing: Team
 - **Taking someone off** (Team → tap them → **Delete person** → tap again): they can't log in from that moment and they're **off the Team list**. Someone who never had a candidate is deleted for good. Anyone who has candidates is only switched off, so their past weeks and pay keep their name: they're folded away at the bottom of Team under **🔒 Switched off** (closed). Took someone off by mistake? Open 🔒 Switched off → tap them → tick **Has access** → Save.
 
 ## Three campaigns: Fundraising, HelloFresh and TMM
-On the Day 1 list each starter has **FR | HF | TMM**: tap where they're placed. TMM (The Modern Milkman) is a JUSS campaign, so their welcome email and messages come from JUSS. Availability, the poster and the morning-after results show TMM as its own group. TMM starters don't go on the FR or HF bell sheet.
+On the Day 1 list each starter has **FR | HF | TMM**: tap where they're placed. TMM (The Modern Milkman) is a JUSS campaign, so their welcome email and messages come from JUSS. Availability, the poster and the morning-after results show TMM as its own group. TMM starters go on the Modern Milkman's own bell sheet (below).
 
 ## 🪪 Badges: printed from the app (Jess, Rubal and Renzy only)
 No more Canva. **Day 1 tab → 🪪 Badges · NDCS, HelloFresh & TMM.** Only Jess, Rubal and Renzy see it and can make badges, from their own logins.
@@ -377,13 +377,14 @@ No more highlighters on the printed list:
 
 ## 🔔 Bell sheets: new starters go on by themselves (replaces copying names across)
 - **What happens:** from **18:00 the day after their Day 1**, every new starter with their Week 1 days in goes into the **NEW STARTS** section at the bottom of that week's tab ("WE 01.11.26").
-  - FR → the LINK FR bell sheet (**NEW STARTS**). HF → the JUSS HF bell sheet (**NEW STARTS - SLOUGH**).
+  - FR → the LINK FR bell sheet (**NEW STARTS**). HF → the JUSS HF bell sheet (**NEW STARTS - SLOUGH**). TMM → the Modern Milkman's bell sheet (**NEW STARTS**).
+  - **Nobody goes on until someone has tapped FR, HF or TMM on their Day 1 row** (from Day 1 Mon 21 Dec 2026). Until then the row shows their company's guess with a question mark ("HF?") and the day's list says "👆 3 not placed yet". A tap on the one shown counts. If their days are in and nobody has tapped, the admins hear once: "🔔 Bell sheets: 3 starters waiting for a campaign". Tap it and they go on within 5 minutes.
   - Name and coach in capitals, as on the New Starts List. **OFFICE** when there's no coach (booked by an admin or Fiza, or coach 🏢 Office).
   - Office first, then each coach's starters together.
   - Only the empty rows' name and coach columns are filled in. **BA AC** (BA Academy, in-house, Monday and Tuesday), **S** (Shadow day, Wednesday) and the formulas stay as they are. Nothing is deleted, and someone already typed in isn't added twice.
   - Filled in later (Wednesday, say)? They go on within 5 minutes.
 - **Alerts (admins):** "🔔 On the bell sheets: 15 new starters" with who went where. If something's in the way (no tab for the week yet, no empty rows left), you hear once: make the tab or copy in empty rows, and they go on within 5 minutes.
-- **One-time setup (an admin):** Availability → bottom of the page → **🔔 Bell sheets → Add the bell sheets' links**. Paste each sheet's link (Google Sheets → **Share → Copy link**) → **Save**. A new sheet next year? Paste its link there instead.
+- **One-time setup (an admin):** Availability → bottom of the page → **🔔 Bell sheets → Add the bell sheets' links**. Paste each sheet's link (Google Sheets → **Share → Copy link**) → **Save**: three boxes, FR, HF and TMM. A new sheet next year? Paste its link there instead.
   - The links stay in the app's settings, never in the code (the code is public, and anyone with a bell sheet's link can open it).
 
 ## The numbers: one meaning everywhere (Angad, 26 Oct)

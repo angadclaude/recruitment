@@ -2234,7 +2234,7 @@ async function fillEval(p) {
     await api(admin, 'setBellSheets', { links: { FR: 'https://docs.google.com/spreadsheets/d/' + FRID + '/edit?usp=sharing', HF: HFID } });
     const bst0 = (await api(admin, 'availWeek', { weekEnding: WE })).bell;
     ok(/Only admins/.test(bellNo || '') && /doesn't look like a Google Sheets link/.test(bellBad || '') && bst0.tab === 'WE 25.10.26' &&
-      bst0.sheets.map(x => x.key + ' ' + x.url).join() === 'FR https://docs.google.com/spreadsheets/d/' + FRID + '/edit,HF https://docs.google.com/spreadsheets/d/' + HFID + '/edit' &&
+      bst0.sheets.map(x => x.key + ' ' + x.url).join() === 'FR https://docs.google.com/spreadsheets/d/' + FRID + '/edit,HF https://docs.google.com/spreadsheets/d/' + HFID + '/edit,TMM ' &&  // the Modern Milkman's (17 Dec): no link here
       (await api(abdT, 'availWeek', { weekEnding: WE })).bell === null,
       'an admin pastes the two bell sheets\' links once, on availability (kept in the app\'s settings, never in the public code); bookers can\'t, and don\'t see them');
     for (const r of dueBlank) await api(admin, 'saveAvail', { id: r.id, w1: 'IIIIIOO', w2: '-------', driver: '' });
@@ -2303,15 +2303,16 @@ async function fillEval(p) {
       'placed in HF after going on the FR sheet: onto the HF one too, and the admins hear "' + (mvP[0] ? mvP[0].body.contents.en.split('\n')[0] : 'none') + '"');
     await api(admin, 'setCampaign', { id: mvR.candidate_id, campaign: mvWas || '' });
     await post('/dev/props', { ['BELL_SENT_' + WE]: sentB4 });
-    // Placed on the Modern Milkman after going on the FR sheet (11 Nov): TMM has no bell sheet, so they're on neither, and the
-    // admins are told once to clear the FR row (before: nothing was said, and they stayed counted as on the FR sheet)
+    // Placed on the Modern Milkman after going on the FR sheet (11 Nov): no TMM bell sheet is linked here, so they're on neither, and
+    // the admins are told once to clear the FR row (before: nothing was said, and they stayed counted as on the FR sheet). Since
+    // 17 Dec the Modern Milkman has a bell sheet of its own: with its link in, they'd go on it (badges.js)
     const frOn = async () => (await api(admin, 'availWeek', { weekEnding: WE })).bell.sheets.find(x => x.key === 'FR').on, frOn0 = await frOn();
     await api(admin, 'setCampaign', { id: mvR.candidate_id, campaign: 'TMM' });
     const tm0 = (await getJson('/dev/pushes')).length, dueTm = await bellDue(), tmP = (await getJson('/dev/pushes')).slice(tm0).filter(x => /^🔔 Bell sheets: moved campaign/.test(ttl(x)));
     const tm1 = (await getJson('/dev/pushes')).length; await bellDue();
     const tmAgain = (await getJson('/dev/pushes')).slice(tm1).filter(x => /^🔔 Bell sheets/.test(ttl(x)));
     ok(dueTm === null && tmP.length === adminIds.length && tmP[0].body.contents.en.startsWith(mvR.full_name.toUpperCase() + ': clear them from the FR bell sheet') &&
-      /The Modern Milkman has no bell sheet/.test(tmP[0].body.contents.en) && !tmAgain.length && await frOn() === frOn0 - 1,
+      /No bell sheet is linked for where they are now/.test(tmP[0].body.contents.en) && !tmAgain.length && await frOn() === frOn0 - 1,
       'placed on the Modern Milkman after going on the FR sheet: on neither sheet, the admins hear once "' + (tmP[0] ? tmP[0].body.contents.en.split('\n')[0] : 'none') + '", and the FR count drops by one');
     await api(admin, 'setCampaign', { id: mvR.candidate_id, campaign: mvWas || '' });
     await post('/dev/props', { ['BELL_SENT_' + WE]: sentB4 });
