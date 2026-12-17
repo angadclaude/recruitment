@@ -316,6 +316,7 @@ details.teamoff .list { margin-top: 8px; }
 .kpis.k5 { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
 .kpis.k5 .kpi { padding: 12px 2px 10px; }
 .kpis.k5 .kpi span { letter-spacing: .06em; }
+.kpis.k5 .kpi b { font-size: 27px; }  /* five across a phone: "100%" fits its tile (Book Appts' week, 17 Dec); the hero keeps 34px */
 .hero .kpis.k5 .kpi b { font-size: 34px; }
 .kpi { position: relative; text-align: center; padding: 12px 4px 10px; border-radius: 18px; background: #fff; border: 1px solid var(--line); box-shadow: var(--shadow); }
 .kpi b { display: block; font-family: var(--display); font-weight: 400; font-size: 34px; line-height: 1; color: var(--ink2); }
@@ -1000,6 +1001,11 @@ table.t td { padding: 9px 4px; border-bottom: 1px solid var(--line); vertical-al
 .bksplit { margin: -6px 0 12px; }
 .bksplit td:first-child { white-space: nowrap; }
 .bksplit td .small { white-space: normal; font-size: 11.5px; }
+.bksplit .bksnote { margin: 6px 0 0; font-size: 12px; }
+p.hint.bksnote { margin: -6px 4px 12px; }
+.bksplit td:first-child { max-width: 46vw; overflow: hidden; text-overflow: ellipsis; }
+.bksplit.c5 .sutab { font-size: 13.5px; }
+.bksplit.c5 .sutab th { letter-spacing: .06em; font-size: 9.5px; }
 .su-src { margin-top: 10px; }
 /* Show-up by where they applied: this week | last 4 weeks, three numbers each (fits a phone: small figures, the source wraps) */
 .susrc { font-size: 13.5px; margin-top: 6px; }
