@@ -540,6 +540,22 @@ const FIRST = [
   const intlNo = new Function(jsSrc.match(/function intlNo\(mobile\) \{[^\n]+\}/)[0] + '; return intlNo;')();
   ok(intlNo('07700900201') === '447700900201' && intlNo('+49151234567') === '49151234567' && intlNo('00353871234567') === '353871234567' && /'https:\/\/wa\.me\/' \+ intlNo\(mobile\)/.test(jsSrc) && /'sms:\+' \+ intlNo\(mobile\)/.test(jsSrc),
     'WhatsApp and text links: 07700 900201 → 447700900201; Eva\'s +49151234567 → 49151234567 (it used to open a chat with 4449151234567)');
+  // A BA's own booking (17 Dec) is never taken over by Hyrre: the same person approved in Hyrre for the same day is a second booking,
+  // Megan's; at check-in the first one made is credited and both read "came"
+  await api(angad, 'saveUser', { user: { name: 'Bea Booker', email: 'bea@example.com', company: 'JUSS', roles: ['booker'], active: true } });
+  const bea = await loginApi('bea@example.com');
+  const beaB = await api(bea, 'saveBooking', { booking: { first_name: 'Una', last_name: 'Vale', mobile: '07700900246', slot_date: '2026-11-09', source: 'Indeed', account: 'Northgate Promotions' } });
+  await api('', 'hyrreImport', { ticket: await ticket(), pipeline: '403', window: WINDOW,
+    items: wItems.concat([item('w5', 'Rae Underhill', '07700900245', '2026-11-09', { source: 'Job Ad #1' }), item('w6', 'Una Vale', '07700900246', '2026-11-09', { source: 'Job Ad #2' })]) });
+  const two = (await api(angad, 'bookingList', { ba: 1 })).items.filter(b => b.mobile === '07700900246'), mineB = two.find(b => b.id === beaB.id), megB = two.find(b => b.id !== beaB.id);
+  ok(two.length === 2 && mineB && !mineB.hyrre_id && mineB.booked_by === 'Bea Booker' && megB && String(megB.hyrre_id) === 'w6' && megB.booked_by === 'Megan Hyrre' &&
+    !!(await api(bea, 'bookingAction', { id: beaB.id, act: 'yes' })).confirmed_at && !(await api(angad, 'bookingList', {})).items.some(b => b.id === beaB.id),
+    'a BA\'s own booking is never taken over by Hyrre: Una, approved in Hyrre for the same day, is a second booking (Megan\'s); the BA\'s stays hers to confirm, move and cancel (and an app from before this version isn\'t sent it)');
+  await setTime('2026-11-09T09:40:00+00:00');
+  const uci = await api('', 'checkin', { form: { full_name: 'Una Vale', mobile: '07700900246', email: 'una@example.com', over18: 'Yes', rtw: 'British or Irish citizen', privacy_ok: true, source: 'Indeed' } });
+  const uc = await api(angad, 'getCandidate', { id: uci.id }), bothB = (await api(angad, 'bookingList', { ba: 1 })).items.filter(b => b.mobile === '07700900246');
+  ok(uc.booker_name === 'Bea Booker' && bothB.length === 2 && bothB.every(b => b.status === 'came' && b.candidate_id === uci.id),
+    'she checks in: Bea\'s (the first booking made), and both bookings read "came", so nobody is told she didn\'t come');
   await browser.close();
   require('./watch').report(pageErrors); passed++;
 

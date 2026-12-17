@@ -51,6 +51,8 @@ const HOSTS = (() => {
 // The booking link's WhatsApp card (Angad, 12 Nov). WhatsApp reads these tags from the page as it's first served (no JavaScript), so
 // they're the same for every booking: never a name, a mobile or their day. No og:url: the card must open the link that was sent.
 const BOOKED_OG = co => ({ title: "You're booked in", desc: 'Tap to confirm you\'re coming. ' + HOSTS + ' will have your name ready at the door.', img: 'og-booked-' + co.toLowerCase() + '.jpg', noUrl: true });
+// A BA's own booking (17 Dec 2026): someone who applied to a BA's Indeed account never sees another name, so no company and no hosts
+const BOOKED_OG_BA = { title: "You're booked in", desc: 'Tap to confirm you\'re coming.', img: 'og-booked-ba.jpg', noUrl: true };
 const attr = s => String(s).replace(/"/g, '&quot;');
 // The short link's pages are served at /b/<code> (vercel.json), a folder down from where they live: their files load from the app's root
 const ROOT = new URL(BASE).pathname;
@@ -74,8 +76,8 @@ function page(opts) {
   <meta name="theme-color" content="${opts.theme === 'JUSS' ? '#0D2833' : '#17171D'}">
   <meta name="color-scheme" content="only light">
   <meta name="robots" content="noindex, nofollow">
-  <link rel="icon" href="icons/icon-192.png">
-  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/${opts.plain ? 'icon-plain.png' : 'icon-192.png'}">
+  <link rel="apple-touch-icon" href="icons/${opts.plain ? 'icon-plain.png' : 'icon-180.png'}">
   ${staff ? '<link rel="manifest" href="manifest.webmanifest">\n  <meta name="apple-mobile-web-app-capable" content="yes">\n  <meta name="apple-mobile-web-app-title" content="' + APP_NAME + '">\n  <meta name="application-name" content="' + APP_NAME + '">' : ''}
   ${og}
   <link rel="preload" href="fonts/anton-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -86,7 +88,7 @@ function page(opts) {
   <div id="boot" data-mode="${opts.mode}" data-k="" data-cid=""></div>
   <div id="app"><div class="loading">Loading…</div></div>
   <div id="toast" class="toast" hidden></div>
-  <script>(function () { var q = new URLSearchParams(location.search), b = document.getElementById('boot').dataset; b.k = ${opts.short ? "(/\\/bl?\\/([a-z0-9]{6,12})\\/?$/.exec(location.pathname) || [])[1] || " : ''}q.get('t') || ''; b.cid = q.get('c') || ''; })();</script>
+  <script>(function () { var q = new URLSearchParams(location.search), b = document.getElementById('boot').dataset; b.k = ${opts.short ? "(/\\/(?:bl?|i)\\/([a-z0-9]{6,12})\\/?$/.exec(location.pathname) || [])[1] || " : ''}q.get('t') || ''; b.cid = q.get('c') || ''; })();</script>
   <script src="config.js?v=${v}"></script>
   <script src="logos.js?v=${v}"></script>
   ${staff ? `<script src="qr.js?v=${v}"></script>` : ''}
@@ -119,6 +121,9 @@ const pages = [
   // code is read from the address), and …/bl/<code> for a LINK booking (its own card). The long booked.html?t=… links keep working.
   { file: 'b.html', mode: 'booked', theme: 'JUSS', short: true, title: "You're booked in · JUSS Marketing", og: BOOKED_OG('JUSS') },
   { file: 'bl.html', mode: 'booked', theme: 'LINK', short: true, title: "You're booked in · LINK Marketing", og: BOOKED_OG('LINK') },
+  // …and …/i/<code> for a BA's own booking (17 Dec): no company in its title, its card or its colours until the page knows the booking
+  // plain: its tab icon too (the app's icon is the JUSS and LINK logos)
+  { file: 'i.html', mode: 'booked', short: true, plain: true, title: "You're booked in", og: BOOKED_OG_BA },
 ];
 pages.forEach(p => write(p.file, page(p)));
 
@@ -176,8 +181,8 @@ self.addEventListener('fetch', e => {
 });
 `);
 
-['icon-180.png', 'icon-192.png', 'icon-512.png'].forEach(f => copy(path.join(ASSETS, f), 'icons/' + f));
-['poster-link.jpg', 'poster-juss.jpg', 'og-link.jpg', 'og-juss.jpg', 'og-app.jpg', 'og-booked-juss.jpg', 'og-booked-link.jpg', 'logo-juss.png', 'logo-link.png'].forEach(f => copy(path.join(ASSETS, f), 'img/' + f));
+['icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-plain.png'].forEach(f => copy(path.join(ASSETS, f), 'icons/' + f));
+['poster-link.jpg', 'poster-juss.jpg', 'og-link.jpg', 'og-juss.jpg', 'og-app.jpg', 'og-booked-juss.jpg', 'og-booked-link.jpg', 'og-booked-ba.jpg', 'logo-juss.png', 'logo-link.png'].forEach(f => copy(path.join(ASSETS, f), 'img/' + f));
 // The face finder's cascade for the new starters poster (MIT, see img/face-LICENSE.txt)
 copy(path.join(ASSETS, 'face', 'facefinder.bin'), 'img/facefinder.bin');
 copy(path.join(ASSETS, 'face', 'LICENSE.txt'), 'img/face-LICENSE.txt');

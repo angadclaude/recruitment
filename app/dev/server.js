@@ -95,8 +95,8 @@ ready.then(gas => http.createServer(async (req, res) => {
     }
     if (u.pathname.startsWith('/join/')) {
       // The installable app (what GitHub Pages serves), wired to this dev API.
-      // A booking's short link, as vercel.json serves it: /b/<code> → b.html, /bl/<code> → bl.html (here the app lives under /join/)
-      const short = /^\/join\/(bl?)\/[a-z0-9]{6,12}\/?$/.exec(u.pathname);
+      // A booking's short link, as vercel.json serves it: /b/<code> → b.html, /bl/<code> → bl.html, /i/<code> → i.html (a BA's; here the app lives under /join/)
+      const short = /^\/join\/(bl?|i)\/[a-z0-9]{6,12}\/?$/.exec(u.pathname);
       if (short) {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         return res.end(fs.readFileSync(path.join(JOIN, short[1] + '.html'), 'utf8').replace('<base href="/">', '<base href="/join/">'));

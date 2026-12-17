@@ -3,7 +3,7 @@
 // They used to show the old poster (Angad, 20 Oct: no poster, and 👣 belongs to the Practical Learning Day, not Tuesday).
 // And the booking link's card (og-booked-juss.jpg, og-booked-link.jpg; Angad approved the mock-up on 12 Nov): the logo, "You're booked
 // in" in the app's heading font (Anton) and a "Tap to confirm" pill. The same picture for every booking: nothing about anyone on it.
-// node app/dev/og-cards.js [booked]   (then node app/build.js copies them into join/img; "booked" draws only the booking cards)
+// node app/dev/og-cards.js [booked|ba]   (then node app/build.js copies them into join/img; "booked" draws only the booking cards)
 const fs = require('fs'), path = require('path'), { chromium } = require('playwright');
 const SRC = path.join(__dirname, '..', 'src', 'JS.html'), ASSETS = path.join(__dirname, '..', 'assets');
 const WEEK1 = eval('(' + /const WEEK1 = (\{[\s\S]*?\n\});/.exec(fs.readFileSync(SRC, 'utf8'))[1] + ')');
@@ -38,9 +38,10 @@ const card = co => {
 const BOOKED = {
   JUSS: { bg: '#0F2833', bands: ['#E8743B', '#E9A23B', '#3CA6A6'], logoH: 104 },
   LINK: { bg: '#17171D', bands: ['#FF8A3D', '#F15A24', '#CF3A10'], logoH: 104 },
+  BA: { bg: '#1B2230', bands: ['#5B7CFA', '#7C95FF', '#A9B9FF'] },  // a BA's own booking (17 Dec 2026): no logo, no company
 };
 const booked = co => {
-  const L = BOOKED[co], logo = 'data:image/png;base64,' + fs.readFileSync(path.join(ASSETS, 'logo-' + co.toLowerCase() + '.png')).toString('base64');
+  const L = BOOKED[co], logo = co === 'BA' ? '' : 'data:image/png;base64,' + fs.readFileSync(path.join(ASSETS, 'logo-' + co.toLowerCase() + '.png')).toString('base64');
   const anton = 'data:font/woff2;base64,' + fs.readFileSync(path.join(ASSETS, 'fonts', 'anton-latin-400-normal.woff2')).toString('base64');
   const oswald = 'data:font/woff2;base64,' + fs.readFileSync(path.join(ASSETS, 'fonts', 'oswald-latin-700-normal.woff2')).toString('base64');
   return `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -53,23 +54,32 @@ const booked = co => {
     h1{position:absolute;left:64px;bottom:66px;font-family:Anton,Impact,sans-serif;font-weight:400;font-size:102px;line-height:1;letter-spacing:.005em;white-space:nowrap}
     .go{position:absolute;right:56px;bottom:64px;background:#fff;color:#0F2833;font-family:Oswald,'Segoe UI',sans-serif;font-weight:700;font-size:40px;line-height:1;border-radius:99px;padding:24px 38px;box-shadow:0 10px 30px rgba(0,0,0,.25);white-space:nowrap}
   </style></head><body><i class="band b1"></i><i class="band b2"></i><i class="band b3"></i>
-    <div class="logo"><img src="${logo}" alt=""></div><h1>You're booked in</h1><div class="go">Tap to confirm</div></body></html>`;
+    ${logo ? `<div class="logo"><img src="${logo}" alt=""></div>` : ''}<h1>You're booked in</h1><div class="go">Tap to confirm</div></body></html>`;
 };
 (async () => {
   const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 1200, height: 630 } });
   const only = process.argv[2] || '';
-  for (const co of only === 'booked' ? [] : ['LINK', 'JUSS']) {
+  for (const co of only === 'booked' || only === 'ba' ? [] : ['LINK', 'JUSS']) {
     await p.setContent(card(co), { waitUntil: 'load' });
     const out = path.join(ASSETS, 'og-' + co.toLowerCase() + '.jpg');
     await p.screenshot({ path: out, type: 'jpeg', quality: 88 });
     console.log('wrote ' + out);
   }
-  for (const co of ['JUSS', 'LINK']) {
+  for (const co of only === 'ba' ? ['BA'] : ['JUSS', 'LINK', 'BA']) {  // "ba": only the BA card (17 Dec), so the approved two aren't redrawn
     await p.setContent(booked(co), { waitUntil: 'load' });
     await p.evaluate(() => document.fonts.ready);
     const out = path.join(ASSETS, 'og-booked-' + co.toLowerCase() + '.jpg');
     await p.screenshot({ path: out, type: 'jpeg', quality: 88 });
     console.log('wrote ' + out + ' (' + Math.round(fs.statSync(out).size / 1024) + ' KB)');
+  }
+  // The tab icon of a BA's booking page (…/i/<code>): a tick on the card's dark blue, no logo (the app's own icon is the JUSS and LINK logos)
+  if (only === 'ba' || !only) {
+    const ip = await b.newPage({ viewport: { width: 192, height: 192 } });
+    await ip.setContent('<!doctype html><html><body style="margin:0;width:192px;height:192px;background:#1B2230;display:grid;place-items:center">' +
+      '<svg width="120" height="120" viewBox="0 0 24 24" fill="none" stroke="#A9B9FF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></body></html>');
+    const out = path.join(ASSETS, 'icon-plain.png');
+    await ip.screenshot({ path: out, type: 'png' });
+    console.log('wrote ' + out);
   }
   await b.close();
 })().catch(e => { console.error(e); process.exit(1); });
