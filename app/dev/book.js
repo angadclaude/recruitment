@@ -195,6 +195,15 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
     /Show-up/i.test(exp) && await jp.$('.bkmode .chip.on[data-bkmode=day]') && await jp.$('#bkprev') && await jp.$('#bknext'),
     'Day by day, like Today (Angad, 23 Oct): Today · Tuesday 27 October, Sam 🎓 checked in 09:40, Ollie didn\'t come (rebooked), the day\'s show-up');
   await shot(jp, 'b1-today', true);
+  // Where they came from, under the tiles (Angad, 17 Dec 2026: "how many people from Indeed, how many people from Hyrre"): a row each,
+  // the same columns as the tiles, adding up to them
+  const tilesNow = pg => pg.$$eval('.kpis .kpi', l => l.map(k => k.querySelector('b').dataset.n));
+  const splitNow = pg => pg.$$eval('.bksplit tr[data-from]', l => l.map(r => [r.dataset.from, r.querySelector('td').innerText.replace(/\s+/g, ' ').trim()].concat([...r.querySelectorAll('td')].slice(1).map(t => t.textContent))));
+  const addsUp = (t, sp, n) => [...Array(n).keys()].every(i => sp.reduce((a, r) => a + Number(r[2 + i]), 0) === Number(t[i]));
+  const sp1 = await splitNow(jp), t1 = await tilesNow(jp), head1 = await jp.$$eval('.bksplit th', l => l.map(x => x.textContent).join('|'));
+  ok(head1 === 'From|Booked|Came|Didn\'t come|Show-up' && JSON.stringify(sp1.map(r => r.slice(0, 1).concat(r.slice(2)))) === '[["indeed","1","0","1","0%"],["other","1","1","0","100%"]]' &&
+    sp1[1][1] === '🏢 Other Teamtailor 1' && /^🔎 Indeed/.test(sp1[0][1]) && addsUp(t1, sp1, 3),
+    'under the day\'s tiles, where they came from: 🔎 Indeed 1 booked, didn\'t come (Ollie); 🏢 Other (Teamtailor 1) came (Sam); each column adds up to its tile');
   await jp.click('#bknext'); await jp.waitForFunction(() => /Wednesday 28 October/.test(document.querySelector('.bknav').textContent));
   const wed = await jp.innerText('#page');
   ok(/Tomorrow · 10:00 AM/i.test(wed) && /Ollie Grant/.test(wed) && !/Sam Carter/.test(wed) && /Not confirmed/i.test(wed) && /Send tomorrow's reminders/.test(wed),
@@ -212,6 +221,9 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
     (wk.match(/Ollie Grant/g) || []).length === 2 && await jp.$('.bkremw [data-bkrem="2026-10-28"]') && !(await jp.$('[data-bkrem="2026-10-27"]')),
     '› this week in one go, like All: Tuesday then Wednesday, everyone booked, 📲 Remind on the days still to come');
   await shot(jp, 'b1-week', true);
+  const spW = await splitNow(jp), tW = await tilesNow(jp), headW = await jp.$$eval('.bksplit th', l => l.map(x => x.textContent).join('|'));
+  ok(headW === 'From|Booked|Confirmed|Came|Didn\'t come' && spW.map(r => r[0]).join() === 'indeed,other' && spW[0][2] === '2' && addsUp(tW, spW, 4),
+    'the week has the split too (Booked · Confirmed · Came · Didn\'t come): Indeed 2 (Ollie, then his rebook), adding up to the week\'s tiles');
   // Like the All tab's (Angad, 23 Oct): the week as a PDF, who was booked and who came
   ok((await jp.textContent('.bkpdf')).trim() === '📄 Booked appointments w/e Sun 1 Nov (PDF)', 'Week: "📄 Booked appointments w/e Sun 1 Nov (PDF)", like the All tab\'s');
   await jp.click('.bkpdf'); await jp.waitForSelector('.pdfprev #pdfgo');
@@ -222,7 +234,7 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   const bRaw = fs.readFileSync(bPath, 'latin1'), bHas = s => bRaw.includes('(' + s.replace(/[\\()]/g, '\\$&') + ') Tj');
   ok(bTitle === 'Booked Appointments w-e 01.11.2026' && bdl.suggestedFilename() === 'Booked Appointments w-e 01.11.2026.pdf' && /\/Title \(Booked Appointments w-e 01\.11\.2026\)/.test(bRaw) &&
     bHas('Booked appointments · week ending Sunday 1 November 2026') && bHas('Tuesday 27 October') && bHas('Wednesday 28 October') &&
-    bHas('Sam Carter') && bHas('Came 09:40') && bHas('Didn\'t come (rebooked)') && bHas('Expected') && bHas('Show-up') && bHas('Came?'),
+    bHas('Sam Carter') && bHas('Came 09:40') && bHas('Didn\'t come (rebooked)') && bHas('Expected') && bHas('Show-up') && bHas('Came?') && /From: Indeed 2, Other 1/.test(bRaw),
     '📄 → "Booked Appointments w-e 01.11.2026.pdf": a table per day, confirmed or not, Sam came 09:40, Ollie didn\'t come (rebooked), Wednesday\'s expected');
   let bTxt = ''; try { bTxt = require('child_process').execFileSync('pdftotext', ['-layout', bPath, '-'], { encoding: 'utf8' }); } catch (e) { bTxt = ''; }
   if (bTxt) fs.writeFileSync(`${SHOTS}/b10-booked-week.txt`, bTxt);
