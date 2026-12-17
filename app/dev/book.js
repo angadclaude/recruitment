@@ -76,10 +76,9 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   const sam = await api(jess, 'saveBooking', { booking: { first_name: 'sam', last_name: 'carter', mobile: '07700 900123', slot_date: '2026-10-27', source: 'Teamtailor', notes: 'Driving in, has done sales before' } });
   ok(sam.first_name === 'Sam' && sam.last_name === 'Carter' && sam.mobile === '07700900123' && sam.status === 'booked' && sam.company === 'JUSS' &&
     sam.booked_by === 'Jess Grace' && sam.slot_time === '10:00' && !sam._row, 'Jess books Sam Carter for Tue 27 Oct (name tidied, mobile cleaned, JUSS, 10:00)');
-  for (const [who, tok] of [['Fiza (a booker)', fiza], ['Nathan (a presenter)', nathan], ['Satpal (an admin)', satpal]]) {
-    const e = await refused(tok, 'saveBooking', { booking: { first_name: 'X', mobile: '07700900999', slot_date: '2026-10-27' } });
-    ok(e === 'Presentations are booked by Angad, Jess or Rubal.', who + ' can\'t book: "' + e + '"');
-  }
+  // Bookers and presenters book their own since 17 Dec (their section is further down); an admin who isn't on the booking team doesn't
+  const se = await refused(satpal, 'saveBooking', { booking: { first_name: 'X', mobile: '07700900999', slot_date: '2026-10-27' } });
+  ok(se === 'Presentations are booked by Angad, Jess or Rubal.', 'Satpal (an admin, not on the booking team) can\'t book: "' + se + '"');
   ok(/^Already booked for Tuesday 27th October \(by Jess\)/.test(await refused(rubal, 'saveBooking', { booking: { first_name: 'Sam', mobile: '+44 7700 900123', slot_date: '2026-10-28' } })),
     'the same mobile can\'t be booked twice (+44 counts as 07): "Already booked for Tuesday 27th October (by Jess)…"');
   ok(await refused(jess, 'saveBooking', { booking: { first_name: 'A', mobile: '07700900111', slot_date: '2026-10-31' } }) === 'Presentations are Monday to Friday.' &&
@@ -90,14 +89,16 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   const ollie = await api(angad, 'saveBooking', { booking: { first_name: 'Ollie', last_name: 'Grant', mobile: '07700900124', slot_date: '2026-10-27', source: 'Indeed' } });
   const ruby = await api(jess, 'saveBooking', { booking: { first_name: 'Ruby', last_name: 'Khan', mobile: '07700900125', slot_date: '2026-10-27', source: 'Referral' } });
   const jb = await api(jess, 'bundle', {}), fb = await api(fiza, 'bundle', {});
-  ok(jb.bookings.length === 3 && jb.bookings.every(b => !b._row) && fb.bookings === undefined, 'the week\'s bundle carries the bookings for the booking team only (not for Fiza)');
+  ok(jb.bookings.length === 3 && jb.bookings.every(b => !b._row) && fb.bookings.length === 0 && (await api(satpal, 'bundle', {})).bookings === undefined,
+    'the week\'s bundle carries everyone\'s bookings for the booking team; Fiza (a booker) gets only her own (none yet); Satpal none');
   let s = await api(jess, 'bookingAction', { id: sam.id, act: 'sent', kind: 'confirm', via: 'whatsapp' });
   ok(/^2026-10-26 13:00/.test(s.confirm_at) && s.confirm_by === 'Jess Grace' && s.confirm_via === 'whatsapp' && !s.no_whatsapp, 'sending the confirmation is saved: when, by whom, WhatsApp');
   s = await api(jess, 'bookingAction', { id: sam.id, act: 'yes' });
   ok(!!s.confirmed_at && s.confirmed_by === 'Jess Grace', 'Sam replies YES → one tap → confirmed');
   const r1 = await api(jess, 'bookingAction', { id: ruby.id, act: 'sent', kind: 'confirm', via: 'sms' });
   ok(r1.no_whatsapp === 'TRUE' && r1.confirm_via === 'sms', 'sent by text = not on WhatsApp: her next messages go by text too');
-  ok(/booking team/.test(await refused(fiza, 'bookingAction', { id: sam.id, act: 'yes' })), 'nobody else can change a booking');
+  ok(/booking team/.test(await refused(satpal, 'bookingAction', { id: sam.id, act: 'yes' })) && /isn't yours/.test(await refused(fiza, 'bookingAction', { id: sam.id, act: 'yes' })),
+    'nobody else can change a booking (Fiza, who books her own: "That booking isn\'t yours…")');
 
   console.log('CONFIRM, like Day 1');
   ok([sam, ollie, ruby].every(b => /^[0-9a-f]{24}$/.test(b.confirm_token)) && new Set([sam, ollie, ruby].map(b => b.confirm_token)).size === 3, 'every booking has its own "You\'re booked in" page link');
@@ -708,18 +709,101 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
     sum(wsu.bySource.rows, r => r.week.booked) === wsu.booked && sum(wsu.bySource.rows, r => r.week.came) === wsu.came,
     'show-up by where they applied has a "Website" row: 2 booked (Sam, Omar), 1 came (Sam checked in); the rows still add up to the card');
 
+  console.log('a booker\'s and a presenter\'s own Book Appts (Angad, 17 Dec)');
+  await setTime('2026-11-06T13:00:00+00:00');  // Friday 6 Nov
+  await mk('Hasini Perera', 'hasini@example.com', 'JUSS', ['booker', 'presenter']);
+  const hasini = await loginApi('hasini@example.com');
+  const users2 = (await api(angad, 'listUsers')).users, fizaId = users2.find(u => /^fiza@/.test(u.email)).id, hasId = users2.find(u => /^hasini@/.test(u.email)).id;
+  const meF = await api(fiza, 'me'), meN = await api(nathan, 'me'), meJ2 = await api(jess, 'me'), meS = await api(satpal, 'me');
+  ok(meF.bookOwn && meN.bookOwn && !meJ2.bookOwn && !meS.bookOwn, 'Fiza (a booker) and Nathan (a presenter) book their own; Jess (the booking team) and Satpal (an admin) stay as they are');
+  const zara = await api(fiza, 'saveBooking', { booking: { first_name: 'zara', last_name: 'ali', mobile: '07700 900501', slot_date: '2026-11-09', source: 'Referral', notes: 'Friend of a BA' } });
+  ok(zara.booked_by_id === fizaId && zara.booked_by === 'Fiza Iqbal' && zara.company === 'LINK' && zara.status === 'booked' && /^[0-9a-f]{24}$/.test(zara.confirm_token) && !!zara.short_code,
+    'Fiza books Zara Ali for Mon 9 Nov: hers, LINK\'s (her company, so Zara joins LINK), with her own CONFIRM page');
+  const kofi = await api(hasini, 'saveBooking', { booking: { first_name: 'Kofi', last_name: 'Mensah', mobile: '07700900502', slot_date: '2026-11-09', source: 'Indeed' } });
+  const lnk = await api(fiza, 'saveBooking', { booking: { first_name: 'Ama', last_name: 'Boateng', mobile: '07700900503', slot_date: '2026-11-10', source: 'Indeed', notes: 'Indeed · JUSS Uxbridge job' } });
+  ok(kofi.company === 'JUSS' && kofi.booked_by === 'Hasini Perera' && lnk.company === 'LINK', 'Hasini (JUSS) books Kofi: JUSS\'s. Fiza\'s are LINK\'s whatever the note says');
+  await api(fiza, 'bookingAction', { id: lnk.id, act: 'cancel' });
+  const fl = (await api(fiza, 'bookingList', {})).items, nl = (await api(nathan, 'bookingList', {})).items, jl = (await api(jess, 'bookingList', {})).items;
+  ok(fl.length === 1 && fl[0].id === zara.id && nl.length === 0 && jl.some(b => b.id === zara.id) && jl.some(b => b.id === kofi.id) && jl.some(b => b.booked_by === 'Rubal Oshan'),
+    'Fiza sees only Zara (Ama cancelled by her); Nathan nobody (he hasn\'t booked anyone); Jess still sees everyone\'s, Fiza\'s and Hasini\'s included');
+  const fbun = await api(fiza, 'bundle', {});
+  ok(fbun.bookings.length === 1 && fbun.bookings[0].id === zara.id && fbun.hyrre === undefined && fbun.applicants === undefined && meF.book.hyrre === null,
+    'Fiza\'s bundle: her one booking, no Hyrre and no website applicants');
+  const nope = [
+    await refused(nathan, 'saveBooking', { booking: { id: zara.id, first_name: 'Zara', mobile: '07700900501', slot_date: '2026-11-10' } }),
+    await refused(nathan, 'bookingAction', { id: zara.id, act: 'yes' }),
+    await refused(hasini, 'bookingAction', { id: zara.id, act: 'cancel' }),
+    await refused(hasini, 'bookingAction', { id: zara.id, act: 'sent', kind: 'remind', via: 'whatsapp' }),
+    await refused(nathan, 'saveBooking', { booking: { rebook_of: zara.id, first_name: 'Zara', mobile: '07700900509', slot_date: '2026-11-10' } }),
+    await refused(fiza, 'saveBooking', { booking: { id: kofi.id, first_name: 'Kofi', mobile: '07700900502', slot_date: '2026-11-10' } })];
+  ok(nope.every(e => e === 'That booking isn\'t yours. Ask the office if it needs changing.'),
+    'nobody else\'s: Nathan and Hasini can\'t move, confirm, cancel, send or rebook Fiza\'s Zara, and Fiza can\'t move Hasini\'s Kofi ("That booking isn\'t yours…")');
+  const dupE = await refused(fiza, 'saveBooking', { booking: { first_name: 'Kofi', mobile: '07700900502', slot_date: '2026-11-10' } });
+  ok(dupE === 'They\'re already booked in for a presentation by someone else. Ask the office if they need another day.',
+    'Fiza tries to book Kofi too (Hasini\'s): "already booked in for a presentation by someone else. Ask the office": no day, no name');
+  ok(/^Already booked for Monday 9th November \(by Fiza\)/.test(await refused(jess, 'saveBooking', { booking: { first_name: 'Zara', mobile: '07700900501', slot_date: '2026-11-10' } })),
+    'the booking team still get the day and who: "Already booked for Monday 9th November (by Fiza)…"');
+  const zs = await api(fiza, 'bookingAction', { id: zara.id, act: 'sent', kind: 'confirm', via: 'whatsapp' });
+  ok(zs.confirm_by === 'Fiza Iqbal' && zs.confirm_via === 'whatsapp', 'Fiza sends Zara\'s confirmation herself (saved: by her, WhatsApp)');
+  // The phone: her tabs, only her bookings, the form says LINK and that they're hers when they check in
+  const fpg = await as(fiza);
+  ok(JSON.stringify(await fpg.$$eval('.tabbar button', b => b.map(x => x.dataset.tab))) === '["mine","book","academy","avail","pay"]',
+    'Fiza\'s tabs: Mine (still first), Book Appts, New starts, NS Availability, Appts Attended');
+  await fpg.click('.tabbar button[data-tab=book]'); await fpg.waitForSelector('#bookNew');
+  await fpg.click('#bknext'); await fpg.waitForFunction(() => /Monday 9 November/.test(document.querySelector('.bknav').textContent));
+  const fbt = await fpg.innerText('#page');
+  ok(/Zara Ali/.test(fbt) && !/Kofi|Sam Carter|Ruby Khan|Ama Boateng/.test(fbt) && !(await fpg.$('.webcard')) && !/Hyrre|Website applicants/.test(fbt) && /Only you see the people you book here/.test(fbt),
+    'her Book Appts: Monday 9 November, only Zara; no website applicants, nothing about Hyrre, "Only you see the people you book here"');
+  await shot(fpg, 'b-own-fiza', true);
+  await fpg.click('#bookNew'); await fpg.waitForSelector('#bksave');
+  ok(/Booked for LINK Marketing, signed by you \(Fiza Iqbal\)\. When they check in they're yours\./.test(await fpg.innerText('.sheet')), 'her form: "Booked for LINK Marketing, signed by you (Fiza Iqbal). When they check in they\'re yours."');
+  await shot(fpg, 'b-own-form');
+  await fpg.context().close();
+  const npg = await as(nathan), hpg = await as(hasini);
+  const ntabs = await npg.$$eval('.tabbar button', b => b.map(x => x.dataset.tab)), htabs = await hpg.$$eval('.tabbar button', b => b.map(x => x.dataset.tab));
+  const fits = await hpg.$eval('.tabbar', t => t.scrollWidth <= t.clientWidth + 1 && [...t.querySelectorAll('button')].every(b => b.getBoundingClientRect().right <= innerWidth + 1));
+  ok(JSON.stringify(ntabs) === '["today","book","avail","pay"]' && JSON.stringify(htabs) === '["today","mine","book","academy","avail","pay"]' && fits,
+    'Nathan (a presenter): Today, Book Appts, NS Availability, Appts Attended; Hasini (booker + presenter): six tabs, and they fit a phone');
+  await shot(hpg, 'b-own-hasini-tabs');
+  await npg.context().close(); await hpg.context().close();
+  // 18:00 the evening before: to whoever booked them
+  let p0 = (await getJson('/dev/pushes')).length;
+  await setTime('2026-11-08T18:05:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
+  const ev = await pushesSince(p0), fr = to(ev, fizaId).find(p => /to remind for tomorrow/.test(p.body.headings.en)), hr = to(ev, hasId).find(p => /to remind for tomorrow/.test(p.body.headings.en));
+  ok(fr && fr.body.headings.en === '📲 1 to remind for tomorrow' && /Zara ⏳/.test(fr.body.contents.en) && !/Kofi/.test(fr.body.contents.en) && /signed by you/.test(fr.body.contents.en) && /\?c=bookrem$/.test(fr.body.web_url) &&
+    hr && /Kofi/.test(hr.body.contents.en), '18:00 the evening before: Fiza gets "📲 1 to remind for tomorrow" (Zara ⏳, signed by you), Hasini gets Kofi\'s');
+  const rpg = await as(fiza, APP + 'index.html?c=bookrem');
+  await rpg.waitForSelector('.sheet [data-bks]');
+  const zrem = textOf(await rpg.getAttribute('.sheet a[data-bks][data-via=whatsapp]', 'href'));
+  ok(/^Hey Zara! 👋/.test(zrem) && /at \*LINK Marketing\*/.test(zrem) && /\/bl\/[a-z0-9]{8}\n/.test(zrem) && /\*Fiza Iqbal\*\nIn association with \*LINK Marketing Ltd\*$/.test(zrem),
+    'the alert opens her reminders: Zara\'s, LINK Marketing, her LINK link, signed Fiza Iqbal');
+  await rpg.context().close();
+  // On the day: hers whatever name they pick, and the no-shows to whoever booked them
+  await setTime('2026-11-09T09:45:00+00:00');
+  const zci = await api('', 'checkin', { form: Object.assign(form('Zara Ali', '07700900501').form, { booker_id: hasId }) });
+  const zc = await api(angad, 'getCandidate', { id: zci.id });
+  ok(zc.booker_id === fizaId && zc.company === 'LINK' && zc.brand === 'LINK' && zc.booking_id === zara.id && zc.booking_note === 'Friend of a BA',
+    'Zara checks in picking Hasini: she\'s Fiza\'s (the booking wins), LINK, the note from the call on her record');
+  p0 = (await getJson('/dev/pushes')).length;
+  await setTime('2026-11-09T10:35:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
+  const dc = await pushesSince(p0), hm = to(dc, hasId).find(p => /didn't come today/.test(p.body.headings.en));
+  ok(hm && /Kofi/.test(hm.body.contents.en) && !to(dc, fizaId).some(p => /didn't come/.test(p.body.headings.en)), 'at 10:30 Hasini hears Kofi didn\'t come; Fiza (Zara came) hears nothing');
+  const kre = await api(hasini, 'saveBooking', { booking: { rebook_of: kofi.id, first_name: 'Kofi', last_name: 'Mensah', mobile: '07700900502', slot_date: '2026-11-11', source: 'Indeed' } });
+  const hl = (await api(hasini, 'bookingList', {})).items;
+  ok(kre.booked_by === 'Hasini Perera' && kre.company === 'JUSS' && hl.find(b => b.id === kofi.id).status === 'no_show' && hl.length === 2, 'Hasini rebooks Kofi for Wednesday: still hers, the missed one stays a no-show');
+
   await browser.close();
   require('./watch').report(pageErrors); passed++;
 
   console.log('GDPR');
-  await setTime('2027-01-28T03:00:00+00:00'); await post('/dev/run', { fn: 'dailyMaintenance' });
+  await setTime('2027-02-05T03:00:00+00:00'); await post('/dev/run', { fn: 'dailyMaintenance' });  // 12 weeks after the last booking's day (Kofi's, Wed 11 Nov)
   const bt = await getJson('/dev/sheet?name=Bookings'), iN = bt[0].indexOf('notes');
   ok(bt.length > 1 && bt.slice(1).every(r => !r[iN]), 'after 12 weeks a booking keeps who and when; the notes from the call go');
   at = await tab();
   ok(at.length === 9 && at.every(a => a.first_name && a.mobile && a.applied_at && !a.email && !a.right_to_work && !a.preferred_day && !a.can_start && !a.how_heard && !a.note) && !at.some(a => a.status === 'new') &&
     at.find(a => a.first_name === 'Leah').closed_why === 'Off the list after 14 days',
     'after 12 weeks a website applicant keeps their name, mobile and what happened; their email, right-to-work answer and message go. Nobody is left "to call" past 14 days');
-  await setTime('2027-05-08T03:00:00+00:00'); await post('/dev/run', { fn: 'dailyMaintenance' });
+  await setTime('2027-05-15T03:00:00+00:00'); await post('/dev/run', { fn: 'dailyMaintenance' });  // 6 months after it
   ok((await getJson('/dev/sheet?name=Bookings')).length === 1, 'after 6 months every booking is deleted');
   ok((await tab()).length === 0, 'and 180 days after they applied every website applicant is deleted (before the website\'s own copy goes at 6 months)');
 

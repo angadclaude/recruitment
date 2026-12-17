@@ -1212,7 +1212,7 @@ function boot() {
   } else if (BOOT.cid === 'bookrem' || BOOT.cid === 'bookmiss' || BOOT.cid === 'book' || BOOT.cid === 'bookwel') {
     // From the 18:00 "N to remind for tomorrow" alert (opens the send list) / the 10:30 "N didn't come": the Book Appts tab.
     // bookwel: an old "N of Megan's to welcome" alert still on a lock screen (the welcome was taken out on 30 Nov): just the tab
-    const rem = BOOT.cid === 'bookrem'; BOOT.cid = ''; nav(canBook() ? 'book' : S.tab, {}, false);
+    const rem = BOOT.cid === 'bookrem'; BOOT.cid = ''; nav(bookAny() ? 'book' : S.tab, {}, false);
     let tries = 0;
     const open = () => {
       if (S.view !== 'book') return;
@@ -1350,6 +1350,7 @@ function tabs() {
   if (isPresenter()) t.push(['today', 'Today']);
   if (canBook()) t.push(['book', 'Book Appts']);  // Jess, Rubal, Angad: book after the call, send the details (Angad, 23 Oct)
   if (isBooker()) t.push(['mine', 'Mine']);
+  if (ownBook()) t.push(['book', 'Book Appts']);  // a booker or presenter: their own bookings only (17 Dec), after Mine so it stays their first tab
   // Bookers chase from Mine's "Do now" (Angad, 29 Oct: "a much simpler view"); admins keep the Chase tab
   if (isAdmin()) t.push(['chase', 'Chase']);
   if (isBooker() && !isAdmin()) t.push(['academy', 'New starts']);  // their own starters (Day 1, week by week)
@@ -3549,6 +3550,9 @@ function day1Sheet(date) {
 // ───── Booking a presentation straight after the call (Angad, 23 Oct): Jess, Rubal and Angad book, the app writes the messages ─────
 const BOOK_DEFAULT = { time: '10:00', co: 'JUSS', missed: '10:30', sources: ['Teamtailor', 'Indeed', 'Website', 'Referral', 'Other'], hosts: ['Rubal', 'Jess'], lengthMin: 90 };
 function canBook() { return !!S.me && (S.me.bookTeam || []).some(t => t.id === S.me.user.id); }
+/** Every other booker and presenter books their own (Angad, 17 Dec 2026): Book Appts with only the bookings they made (the server's ownBook). */
+function ownBook() { return !!S.me && !!S.me.bookOwn && !canBook(); }
+function bookAny() { return canBook() || ownBook(); }
 function bookCfg() { return (S.me && S.me.book) || BOOK_DEFAULT; }
 function bookings() { return (S.bookings && S.bookings.items) || []; }
 function bookById(id) { return bookings().filter(b => b.id === id)[0] || null; }
@@ -3720,7 +3724,8 @@ function openBooking(id) {
  *  (‹ ›, like All). Angad (23 Oct): "Can it not just be day-wise, like all the other tabs… the week in one go." Live: the week's
  *  bundle brings everyone's bookings, every 10 s while this tab is open (7am–5pm). */
 function viewBook(quiet) {
-  if (!canBook()) return go(tabs()[0][0]);
+  if (!bookAny()) return go(tabs()[0][0]);
+  const own = ownBook();  // a booker or presenter: only theirs, no website applicants or Hyrre (17 Dec)
   const d = want(weekEndingOf(S.me.today));  // the week's bundle brings the bookings, and keeps them fresh
   const p = bookPick();
   const page = paint('Book Appts', webCard() + '<div class="card bookcard"><button class="btn block" id="bookNew">📅 Book a presentation</button>' +
@@ -3729,9 +3734,10 @@ function viewBook(quiet) {
     (d || S.bookings ? (p.mode === 'week' ? bookWeekHtml(p.we) : bookDayHtml(p.day)) : skeleton(3)) +
     '<p class="hint">⏳ Not confirmed yet turns ✅ Confirmed by itself when they tap CONFIRM in your message. Said yes on WhatsApp instead? Tap "Mark as confirmed". ' +
       'Booked here = the confirmation, the 18:00 reminder the evening before, "didn\'t come" at ' + h(bookCfg().missed) + ', and check-in knows who booked them. ' +
+      (own ? 'Only you see the people you book here, and they\'re yours when they check in (whatever name they pick). ' :
       '🤖 Hyrre\'s come in at 08:45 and 15:45: Hyrre sends their confirmation and texts, and 📲 our reminder goes to them too, signed ' +
         h(bookSigner({ booked_by: bookCfg().hyrreBy || 'Megan Hyrre' })) + (bookCfg().hyrreSender && !bookCfg().hyrreManager ? ' from the office phone' : '') + ' ' +
-      '(18:00 the evening before, or after the 08:45 pull). Tap a name for their booking.</p>', quiet);
+      '(18:00 the evening before, or after the 08:45 pull). ') + 'Tap a name for their booking.</p>', quiet);
   bindBookings(page);
 }
 /** The morning pull from Hyrre: when it last ran and what it brought. Amber on a weekday it hasn't run by 09:15. */
@@ -3898,7 +3904,8 @@ function bookForm(pre, mode) {
     '<label class="q" for="bknotes">Notes for the presenter <span class="muted">(optional)</span></label><textarea id="bknotes" class="short" maxlength="300" placeholder="e.g. driving in, has done sales before">' + h(pre.notes || '') + '</textarea>' +
     '<div class="help" style="margin-top:8px">' + (hyRe ? '🤖 Still ' + h(pre.booked_by === cfg.hyrreBy ? 'Megan' : String(pre.booked_by).split(' ')[0]) + '\'s (from Hyrre · ' + h(pre.source) + '), booked for <b>' + h(cfg.co) + ' Marketing</b>, signed ' +
       h(bookSigner(Object.assign({}, pre, { hyrre_id: '' }))) + '. Ours from now on: confirm, remind and change it here.'
-      : 'Booked for <b>' + h(pre.company ? bookCo(pre) : cfg.co) + ' Marketing</b>, signed by you (' + h(S.me.user.name) + ').') + '</div>' +
+      : 'Booked for <b>' + h(pre.company ? bookCo(pre) : ownBook() ? coOf(S.me.user.company) || cfg.co : cfg.co) + ' Marketing</b>, signed by you (' + h(S.me.user.name) + ')' +
+        (ownBook() ? '. When they check in they\'re yours.' : '.')) + '</div>' +
     '<div id="bkerr"></div><button class="btn block" id="bksave" style="margin-top:12px">' + (mode === 'edit' ? 'Save the new day →' : 'Next: send the confirmation →') + '</button>' +
     '<button class="btn ghost block" id="bkdone" style="margin-top:8px">Cancel</button>');
   const box = back.querySelector('.sheet'), di = box.querySelector('#bkdate');

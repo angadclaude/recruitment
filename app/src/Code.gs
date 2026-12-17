@@ -1213,6 +1213,7 @@ function me(req, u) {
     recruitTeam: recruitTeam(),
     welcomeFrom: isAdmin(u) ? welcomeFromInfo(u) : null,
     bookTeam: bookTeam(),
+    bookOwn: ownBook(u),  // a booker or presenter: their own Book Appts, only the bookings they made (17 Dec)
     badges: canBadge(u),  // Day 1 → 🪪 Badges: the badge team only (Jess, Rubal, Renzy)
     book: { time: CONFIG.BOOK_TIME, co: CONFIG.BOOK_CO, missed: CONFIG.BOOK_MISSED_TIME, sources: BOOK_SOURCES,
       hosts: CONFIG.BOOK_HOSTS, lengthMin: CONFIG.BOOK_LENGTH_MIN,  // "Rubal or Jess will be hosting…", "done by 11:30"
@@ -1244,7 +1245,8 @@ function bundle(req, u) {
   if (req.withMe) out.me = me(req, u);
   if (req.withUsers && isAdmin(u)) out.users = listUsers(req, u).users;
   out.today = todayStr();  // an app left open overnight asks for "me" again when this moves on (11 Nov: Monday's reminders said "tomorrow")
-  if (canBook(u)) { out.bookings = bookingList(req, u).items; out.hyrre = hyrreInfo(); }  // Jess, Rubal, Angad: who's booked for the presentations, and Hyrre's last pull
+  if (bookAny(u)) out.bookings = bookingList(req, u).items;  // the booking team: who's booked for the presentations; a booker or presenter: their own (17 Dec)
+  if (canBook(u)) out.hyrre = hyrreInfo();  // …and Hyrre's last pull
   if (canBook(u)) out.applicants = webApplicants(u);  // …and who applied on the website and is still to call (Book Appts' top card)
   // The number on the Chase tab: this week's people to chase (nothing is carried over from earlier weeks since 11 Nov: chaseCarry stays 0)
   const cw = weekEnding(todayStr()), now = chaseNow(u);
@@ -3155,6 +3157,13 @@ function isHyrreManager(u) { return !!u && !!CONFIG.HYRRE.MANAGER && normName(u.
  *  one signed Megan from her own phone, "it confuses somebody"). Nobody on: everyone on the booking team sends them, as before. */
 function hyrreSender() { return usersAll().filter(u => truthy(u.active) && isHyrreManager(u))[0] || null; }
 function canBook(u) { return !!u && bookTeam().some(t => t.id === u.id); }
+/** Every other booker and presenter books their own (Angad, 17 Dec 2026): their own Book Appts tab, with only the bookings they made.
+ *  Admins stay as they are (the booking team sees everyone's; an admin who isn't on it has no Book Appts). */
+function ownBook(u) { if (!u) return false; const r = rolesOf(u); return truthy(u.active) && !isAdmin(u) && !canBook(u) && (r.indexOf('booker') >= 0 || r.indexOf('presenter') >= 0); }
+function bookAny(u) { return canBook(u) || ownBook(u); }
+/** Theirs to see and change: the booking team, everyone's; anyone else, only what they booked. */
+function bookMine(u, b) { return canBook(u) || (ownBook(u) && b.booked_by_id === u.id); }
+const BOOK_NOT_YOURS = 'That booking isn\'t yours. Ask the office if it needs changing.';
 function bookOut(b) { const o = Object.assign({}, b); delete o._row; return o; }
 function getBooking(id) {
   const r = rowOfId('Bookings', id);
@@ -3163,7 +3172,7 @@ function getBooking(id) {
 }
 /** Bookings from a week ago onwards (cancelled ones left off): the Today page's "Expected today", "Coming up" and "Didn't come". */
 function bookingList(req, u) {
-  if (!canBook(u)) return { items: [] };
+  if (!bookAny(u)) return { items: [] };
   const from = addDays(weekEnding(todayStr()), -13);  // last week's Monday: Book Appts goes back a week, day by day or the whole week
   // Booked before CONFIRM existed (23 Oct), or from Hyrre before our reminders went to them too (30 Oct): give them their page now
   // …and before the short link (12 Nov): give them their code
@@ -3175,7 +3184,8 @@ function bookingList(req, u) {
       rows.filter(noPage).forEach(b => { if (!b.confirm_token) b.confirm_token = token().slice(0, 24); if (!b.short_code) b.short_code = bookCode(taken); writeRow('Bookings', b); });
     });
   }
-  return { items: readTable('Bookings').filter(b => b.status !== 'cancelled' && b.slot_date >= from).map(bookOut) };
+  // A booker or presenter (ownBook): only the ones they booked, so nobody else's candidates or mobiles (17 Dec)
+  return { items: readTable('Bookings').filter(b => b.status !== 'cancelled' && b.slot_date >= from && bookMine(u, b)).map(bookOut) };
 }
 /** The open booking a check-in on this mobile belongs to: the one nearest today (they may come on another day than booked). */
 function bookingFor(mobile, today, name) {
@@ -3295,8 +3305,8 @@ function bookingOver(b) { const now = nowStr(); return b.slot_date < now.slice(0
 /** New booking, or a booking moved to another day (its messages start again: the new day needs confirming).
  *  rebook_of: they missed one; it stays as a no-show and this is a new booking. */
 function saveBooking(req, u) {
-  if (!canBook(u)) throw new Error('Presentations are booked by ' + (orList(bookTeam().map(t => t.name.split(' ')[0])) || 'the booking team') + '.');
-  const f = req.booking || {}, today = todayStr();
+  if (!bookAny(u)) throw new Error('Presentations are booked by ' + (orList(bookTeam().map(t => t.name.split(' ')[0])) || 'the booking team') + '.');
+  const f = req.booking || {}, today = todayStr(), own = !canBook(u);  // own: a booker or presenter booking their own (17 Dec)
   const first = cleanName(f.first_name), last = cleanName(f.last_name), mobile = normMobile(f.mobile), day = String(f.slot_date || '');
   if (!first) throw new Error('Add their first name.');
   if (!mobile) throw new Error('Add a valid UK mobile (07…).');
@@ -3308,6 +3318,7 @@ function saveBooking(req, u) {
   return withLock(() => {
     if (f.id) {
       const b = getBooking(f.id);
+      if (!bookMine(u, b)) throw new Error(BOOK_NOT_YOURS);
       if (b.hyrre_id) throw new Error(HYRRE_OWNS);
       if (b.status !== 'booked') throw new Error(b.status === 'came' ? 'They\'ve already checked in.' : 'This booking was cancelled.');
       const moved = b.slot_date !== day;
@@ -3319,8 +3330,11 @@ function saveBooking(req, u) {
       return bookOut(b);
     }
     const open = readTable('Bookings').filter(x => x.status === 'booked' && x.mobile === mobile && x.slot_date >= today && x.id !== f.rebook_of)[0];
+    // Someone else's (a booker booking their own can't see it): no day or name, just who to ask
+    if (open && !bookMine(u, open)) throw new Error('They\'re already booked in for a presentation by someone else. Ask the office if they need another day.');
     if (open) throw new Error('Already booked for ' + longDate(open.slot_date) + ' (by ' + open.booked_by.split(' ')[0] + '). Open their booking to change the day.');
     const old = f.rebook_of ? getBooking(f.rebook_of) : null;
+    if (old && !bookMine(u, old)) throw new Error(BOOK_NOT_YOURS);
     // Megan's no-show rebooked here (Angad, 30 Oct: Rubal "can't do anything for Megan's appointments"): still Megan's, from
     // where they applied, and ours from now on. Hyrre isn't told: "let it do what it does", J&L is the extra layer
     // …and so is a rebook of that rebook (11 Nov: the second one became the sender's, "Teamtailor", and every phone could send it)
@@ -3329,11 +3343,11 @@ function saveBooking(req, u) {
     if (old && old.status === 'booked') { old.status = 'no_show'; old.updated_at = nowStr(); writeRow('Bookings', old); }
     // Booked from the website's list (Book Appts → 🌐 Website applicants, 20 Nov): where they applied is the website, and they leave
     // that list. Booked from the form instead: anyone still on the list under that mobile leaves it too (the form's source stays)
-    const ap = old ? null : webOpenFor(f.applicant_id, mobile), web = !!ap && !!f.applicant_id && ap.id === f.applicant_id;
+    const ap = old ? null : webOpenFor(own ? '' : f.applicant_id, mobile), web = !!ap && !!f.applicant_id && ap.id === f.applicant_id;
     const cr = hy ? null : bookCredit(u, web ? WEB_SOURCE : source);  // the Indeed sessions' bookings from Angad's login are Jess's (16 Dec)
     const b = appendRow('Bookings', {
       id: uid(), created_at: nowStr(), booked_by_id: hy ? old.booked_by_id : cr.id, booked_by: hy ? old.booked_by : cr.name, first_name: first, last_name: last, mobile: mobile,
-      source: hy ? old.source : web ? WEB_SOURCE : source, notes: notes, slot_date: day, slot_time: CONFIG.BOOK_TIME, company: bookCompany(hy ? null : old, source, notes), status: 'booked', confirm_token: token().slice(0, 24),
+      source: hy ? old.source : web ? WEB_SOURCE : source, notes: notes, slot_date: day, slot_time: CONFIG.BOOK_TIME, company: bookCompany(hy ? null : old, source, notes, own ? u.company : ''), status: 'booked', confirm_token: token().slice(0, 24),
       rebook_of: old ? old.id : '', no_whatsapp: old ? old.no_whatsapp : '', updated_at: nowStr(), short_code: bookCode(bookCodes(readTable('Bookings'))),
     });
     if (ap) { Object.assign(ap, { status: 'booked', booking_id: b.id, closed_at: '', closed_by: '', closed_why: '', updated_at: nowStr() }); writeRow('Applicants', ap); }
@@ -3344,10 +3358,11 @@ function saveBooking(req, u) {
 /** Whose applicant a new booking is, so which company every message to them is from. JUSS's, except someone who applied to Link
  *  Marketing's own Indeed ad (Angad, 16 Dec 2026, on Link's Indeed account: Jess sends theirs "from the app from Link marketing"):
  *  booked as "Indeed" with the note "Indeed · Link … job". Only that note, so "sent her the link" in someone's notes doesn't count.
- *  A rebook stays with the company it was booked for. */
-function bookCompany(old, source, notes) {
+ *  A rebook stays with the company it was booked for. co: a booker or presenter booking their own (17 Dec): their company, so a LINK
+ *  booker's candidate still joins LINK (a check-in takes the booking's company). */
+function bookCompany(old, source, notes, co) {
   if (old && old.company) return old.company;
-  return source === 'Indeed' && /^\s*indeed\s*[·\-–:]\s*link\b/i.test(notes) ? 'LINK' : CONFIG.BOOK_CO;
+  return source === 'Indeed' && /^\s*indeed\s*[·\-–:]\s*link\b/i.test(notes) ? 'LINK' : co === 'LINK' || co === 'JUSS' ? co : CONFIG.BOOK_CO;
 }
 /** Once (Angad, 16 Dec 2026): the ones from Link's own Indeed ad booked before bookCompany went live were saved as JUSS's. They become
  *  LINK's, and so does anyone who has checked in from one. Never before 16 Dec, so the test runs' days aren't touched. */
@@ -3373,11 +3388,12 @@ function bookCredit(u, source) {
 }
 /** act: sent (kind confirm · remind · missed, via whatsapp · sms) · yes (they replied YES) · cancel. */
 function bookingAction(req, u) {
-  if (!canBook(u)) throw new Error('Only the booking team can do that.');
+  if (!bookAny(u)) throw new Error('Only the booking team can do that.');
   const via = req.via === 'sms' ? 'sms' : 'whatsapp';
   if (['sent', 'yes', 'cancel'].indexOf(req.act) < 0 || (req.act === 'sent' && ['confirm', 'remind', 'missed'].indexOf(req.kind) < 0)) throw new Error('Unknown action');
   return withLock(() => {
     const b = getBooking(req.id);
+    if (!bookMine(u, b)) throw new Error(BOOK_NOT_YOURS);
     // Hyrre's: our reminder and "sorry we missed you" (signed Megan) and their yes, nothing else (Angad, 30 Oct)
     if (b.hyrre_id && !(req.act === 'yes' || (req.act === 'sent' && (req.kind === 'remind' || req.kind === 'missed')))) throw new Error(HYRRE_OWNS);
     if (b.hyrre_id && req.kind === 'missed' && !bookingOver(b)) throw new Error('Their presentation isn\'t over yet.');
