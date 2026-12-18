@@ -468,6 +468,12 @@ details.teamoff .list { margin-top: 8px; }
 .pushbar { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; padding: 12px 14px; font-size: 14px; background: #fff; border: 1.5px solid var(--line); border-left: 5px solid var(--brand); border-radius: 16px; box-shadow: var(--shadow); }
 .pushbar > div { flex: 1; }
 .pushbar .x { border: 0; background: none; font-size: 16px; color: var(--muted); cursor: pointer; }
+/* The steps behind an alerts banner (18 Dec): old icon, in the browser, switched off on the phone */
+.pushbar .btn.sm { flex: none; }
+.phsheet .display { font-size: 22px; margin: 2px 0 8px; }
+.phsteps { margin: 10px 0 0; padding-left: 22px; font-size: 15px; line-height: 1.45; }
+.phsteps li { margin: 0 0 9px; }
+.asaid { margin-top: 4px; color: var(--ink); white-space: normal; }
 
 /* Skeletons + loaders */
 .sk { pointer-events: none; }
@@ -954,13 +960,15 @@ table.t td { padding: 9px 4px; border-bottom: 1px solid var(--line); vertical-al
 .avatar-btn span { border-color: var(--st2); }
 .ab-brand img { box-shadow: 0 8px 18px -8px rgba(0, 0, 0, .7); }
 :root { --abh: calc(63px + env(safe-area-inset-top)); }  /* the top bar's height (60 + the 3px stripe) */
-/* Today / Mine: the stage runs up behind the top bar, which stays see-through until you scroll */
-#app:has(> #page > .hero:first-child) > .appbar::after { opacity: 0; }
-:root:not(.scrolled) #app:has(> #page > .hero:first-child) > .appbar { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
-#page > .hero:first-child { margin: calc(-14px - var(--abh)) -16px 16px; padding: calc(var(--abh) + 10px) 20px 22px; border-radius: 0 0 32px 32px; box-shadow: 0 26px 40px -26px rgba(var(--glow), .7); }
+/* Today / Mine: the stage runs up behind the top bar, which stays see-through until you scroll.
+   Not while a banner is showing (#bars sits between the top bar and the page): until 18 Dec 2026 the stage ran up over the banner
+   and hid it, so on Today and Mine, the pages everyone lands on, nobody could see or tap "🔔 Turn on alerts" (or "No signal") */
+#app:not(:has(> #bars > .pushbar)):has(> #page > .hero:first-child) > .appbar::after { opacity: 0; }
+:root:not(.scrolled) #app:not(:has(> #bars > .pushbar)):has(> #page > .hero:first-child) > .appbar { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+#app:not(:has(> #bars > .pushbar)) > #page > .hero:first-child { margin: calc(-14px - var(--abh)) -16px 16px; padding: calc(var(--abh) + 10px) 20px 22px; border-radius: 0 0 32px 32px; box-shadow: 0 26px 40px -26px rgba(var(--glow), .7); }
 #page.cascade > .hero:first-child { animation: fadeIn .3s ease both; }
-#page > .hero:first-child .fx .prism { right: 18px; top: calc(var(--abh) + 44px); width: 86px; height: 86px; opacity: .9; }
-.t-JUSS #page > .hero:first-child .fx .prism { width: 108px; height: 84px; right: 12px; }
+#app:not(:has(> #bars > .pushbar)) > #page > .hero:first-child .fx .prism { right: 18px; top: calc(var(--abh) + 44px); width: 86px; height: 86px; opacity: .9; }
+.t-JUSS #app:not(:has(> #bars > .pushbar)) > #page > .hero:first-child .fx .prism, #app.t-JUSS:not(:has(> #bars > .pushbar)) > #page > .hero:first-child .fx .prism { width: 108px; height: 84px; right: 12px; }
 
 @keyframes orb { from { transform: translate(0, 0) scale(1); opacity: .85; } to { transform: translate(-30px, 25px) scale(1.15); opacity: 1; } }
 @keyframes spin3d { 0% { transform: rotateX(12deg) rotateY(-28deg) translateY(0); } 100% { transform: rotateX(-10deg) rotateY(26deg) translateY(10px); } }

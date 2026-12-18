@@ -1473,10 +1473,12 @@ function toggleMenu() {
     (tabs().some(t => t[0] === 'avail') ? '' : '<button class="btn ghost block" id="mAvail" style="margin-top:8px">🗓️ New starters\' availability</button>') +
     '<button class="btn ghost block" id="mRefresh" style="margin-top:8px">↻ Refresh now</button>' +
     '<button class="btn ghost block" id="mLogout" style="margin-top:8px;color:var(--red)">Log out</button>' +
-    '<p class="small muted center" style="margin:10px 0 0">App version ' + h(window.APP_VERSION || 'dev') + '<br>Alerts: ' + h(pushStatus()) + '</p></div>';
+    '<p class="small muted center" style="margin:10px 0 0">App version ' + h(window.APP_VERSION || 'dev') + '<br>Alerts: ' + h(pushStatus()) +
+      (['old', 'browser', 'blocked'].indexOf(pushCase()) >= 0 ? ' · <button class="linkbtn" id="mPushHow">How to fix</button>' : '') + '</p></div>';
   m.hidden = false;
   m.onclick = e => { if (e.target === m) m.hidden = true; };
   document.getElementById('mRefresh').onclick = () => { m.hidden = true; pullRefresh(); };
+  const mh = document.getElementById('mPushHow'); if (mh) mh.onclick = () => { m.hidden = true; pushHow(pushCase()); };
   const mt = document.getElementById('mTeam'); if (mt) mt.onclick = () => { m.hidden = true; nav('team', {}, true); };
   const mm = document.getElementById('mMine'); if (mm) mm.onclick = () => { m.hidden = true; nav('mine', {}, true); };
   const ma = document.getElementById('mAvail'); if (ma) ma.onclick = () => { m.hidden = true; nav('avail', {}, true); };
@@ -1497,27 +1499,80 @@ function refreshBars() {
   const el = document.getElementById('bars'); if (!el) return;
   const dismissed = (store.get('barsHidden') || 0) > Date.now();
   let html = '';
-  const pend = outbox().length;
+  const pend = outbox().length, pc = pushCase(), how = '<button class="btn sm" id="pushhow">How</button>';
   if (pend && !navigator.onLine) {
     html = '<div class="pushbar"><div>📶 <b>No signal.</b> ' + pend + ' change' + (pend > 1 ? 's' : '') + ' saved on your phone. They\'ll sync automatically.</div></div>';
-  } else if (!IS_STANDALONE && IS_IOS && !dismissed) {
-    html = '<div class="pushbar"><div><b>📲 Make it an app:</b> tap <b>Share</b> → <b>Add to Home Screen</b>, then open it from the icon. Full screen, faster, and you get alerts.</div><button class="x" id="barX">✕</button></div>';
-  } else if (!IS_STANDALONE && INSTALL_EVT && !dismissed) {
+  } else if (pc === 'old') {
+    // An icon added at the app's old address (before 18 Oct). It still opens the app, inside a Safari frame, where an iPhone can
+    // never deliver alerts: until 18 Dec this said "Alerts are blocked… Phone Settings → Notifications", which can't fix it
+    html = '<div class="pushbar" data-pc="old"><div>🔁 <b>This is the old app icon.</b> Alerts can\'t reach it, whatever your phone\'s settings say. Swap it for the new one.</div>' + how + '</div>';
+  } else if (pc === 'browser' && !dismissed) {
+    html = '<div class="pushbar" data-pc="browser"><div><b>📲 You\'re in the browser, not the app,</b> so alerts can\'t reach you here. Open it from your Home Screen icon. No icon yet? <b>Share</b> → <b>Add to Home Screen</b>.</div>' + how + '<button class="x" id="barX">✕</button></div>';
+  } else if (!IS_IOS && !IS_STANDALONE && INSTALL_EVT && !dismissed) {
     html = '<div class="pushbar"><div><b>📲 Install the app</b> for full screen + alerts.</div><button class="btn sm" id="barInstall">Install</button><button class="x" id="barX">✕</button></div>';
-  } else if (PUSH.os && !PUSH.granted && pushBlocked()) {
-    html = '<div class="pushbar"><div>🔕 <b>Alerts are blocked.</b> Phone Settings → Notifications → Juss &amp; Link Recruitment App → Allow Notifications.</div></div>';
-  } else if (PUSH.os && !PUSH.granted) {
-    html = '<div class="pushbar"><div>🔔 Turn on alerts so you never miss a check-in or evaluation.</div><button class="btn sm" id="pushon">Turn on</button></div>';
+  } else if (pc === 'blocked') {
+    html = '<div class="pushbar" data-pc="blocked"><div>🔕 <b>Alerts are switched off for this app on your ' + (IS_IOS ? 'iPhone' : 'phone') + '.</b> It takes a minute to switch them back on.</div>' + how + '</div>';
+  } else if (pc === 'off') {
+    html = '<div class="pushbar" data-pc="off"><div>🔔 Turn on alerts so you never miss a check-in or evaluation.</div><button class="btn sm" id="pushon">Turn on</button></div>';
   }
   el.innerHTML = html;
   const x = document.getElementById('barX'); if (x) x.onclick = () => { store.set('barsHidden', Date.now() + 3 * 86400000); refreshBars(); };
   const ins = document.getElementById('barInstall'); if (ins) ins.onclick = () => { INSTALL_EVT.prompt(); INSTALL_EVT = null; refreshBars(); };
-  const pb = document.getElementById('pushon'); if (pb) pb.onclick = () => PUSH.os.Notifications.requestPermission().then(() => { PUSH.granted = PUSH.os.Notifications.permission; refreshBars(); });
+  const pb = document.getElementById('pushon'); if (pb) pb.onclick = pushOn;
+  const hw = document.getElementById('pushhow'); if (hw) hw.onclick = () => pushHow(pc);
+  pushReport();
+}
+/** 🔔 Turn on: the phone's own question, then connect it (allowed but not connected happens after a re-install). */
+function pushOn() {
+  const os = PUSH.os; if (!os) return;
+  Promise.resolve(os.Notifications.requestPermission()).then(() => {
+    PUSH.granted = os.Notifications.permission;
+    const sub = os.User && os.User.PushSubscription;
+    if (PUSH.granted && sub && !sub.optedIn && sub.optIn) return sub.optIn();
+  }).catch(() => {}).then(refreshBars);
+}
+/** The steps, for whichever banner is showing (Angad, 18 Dec 2026: "A lot of the users, even though they've got the app, they've
+ *  downloaded it and turned the notifications on, they still get this error"). One banner said "Alerts are blocked… Phone Settings →
+ *  Notifications" for three different things, and that only fixes one of them. */
+function pushHow(pc) {
+  closeSheet(true);
+  const link = location.origin + location.pathname.replace(/[^/]*$/, ''), shown = link.replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const steps = l => '<ol class="phsteps">' + l.map(x => '<li>' + x + '</li>').join('') + '</ol>';
+  const copy = '<button class="btn ghost block" id="phcopy">📋 Copy the app\'s link</button>';
+  const add = ['Open <b>Safari</b>, paste the link (<b>' + h(shown) + '</b>) and log in.',
+    'Tap <b>Share</b> (the square with the arrow; on newer iPhones it\'s under <b>⋯</b>) → <b>Add to Home Screen</b>. Leave <b>Open as Web App</b> switched on → <b>Add</b>.',
+    'Open the app from the new icon → tap <b>🔔 Turn on</b> → <b>Allow</b>.'];
+  const swap = ['Tap <b>📋 Copy the app\'s link</b> above.', 'On your Home Screen, press and hold this app\'s icon → <b>Remove App</b> → <b>Delete from Home Screen</b>.'].concat(add);
+  const body = pc === 'old' ? '<div class="display">🔁 Swap the old icon</div>' +
+      '<p class="hint">The app moved to a new address in October. Your icon is from the old one: it still opens the app, but a phone only sends alerts to an icon added from the new address. Switching notifications on in Settings can\'t fix that.</p>' + copy + steps(swap)
+    : pc === 'browser' ? '<div class="display">📲 Alerts only work in the app</div>' +
+      '<p class="hint"><b>Already have the icon on your Home Screen?</b> Close this and open the app from the icon. That\'s all: links in WhatsApp or email open the browser, where an iPhone can\'t deliver alerts.</p>' +
+      '<p class="hint"><b>No icon yet?</b></p>' + copy + steps(['Tap <b>📋 Copy the app\'s link</b> above.'].concat(add))
+    : IS_IOS ? '<div class="display">🔕 Switch alerts back on</div>' +
+      '<p class="hint">An iPhone only asks once. If <b>Don\'t Allow</b> was tapped, this is the way back.</p>' +
+      steps(['iPhone <b>Settings</b> → <b>Notifications</b> → <b>Juss &amp; Link Recruitment App</b> → switch <b>Allow Notifications</b> on. Already on? Switch it off, then on again.',
+        'Close the app fully (swipe it away) and open it again from the icon.']) +
+      '<p class="hint"><b>Still says switched off, or the app isn\'t in that list?</b> Delete the icon and add it again:</p>' + copy + steps(swap)
+    : '<div class="display">🔕 Switch alerts back on</div>' +
+      steps(['<b>The installed app (Android):</b> press and hold the app\'s icon → <b>App info</b> → <b>Notifications</b> → switch them on.',
+        '<b>In the browser:</b> tap the 🔒 or ⓘ next to the address → <b>Permissions</b> (or Site settings) → <b>Notifications</b> → <b>Allow</b>.',
+        'Come back here and pull down to refresh.']);
+  const back = document.createElement('div');
+  back.className = 'sheet-back';
+  back.innerHTML = '<div class="sheet phsheet" role="dialog" aria-label="Alerts" data-pc="' + h(pc) + '"><div class="grab"></div>' + body + '<button class="btn block" id="phdone" style="margin-top:14px">Done</button></div>';
+  document.body.appendChild(back);
+  document.body.style.overflow = 'hidden';
+  back.onclick = e => { if (e.target === back) closeSheet(); };
+  back.querySelector('#phdone').onclick = () => closeSheet();
+  const c = back.querySelector('#phcopy'); if (c) c.onclick = () => copyText(link, 'the link');
 }
 
 // ───── Phone push notifications (OneSignal, only in the installable app) ─────
 const PUSH = { os: null, granted: false };
-const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent), IS_ANDROID = /Android/.test(navigator.userAgent);
+/** Opened from a Home Screen icon that was added at the app's old address (move.js leaves the mark as it forwards): the app moved on
+ *  18 Oct, and a phone only delivers alerts to an icon added from the address it lives at now. */
+const OLD_ICON = (() => { try { return window.sessionStorage.getItem('lr_oldicon') === '1'; } catch (e) { return false; } })();
 const IS_STANDALONE = window.navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
 function initPush() {
   if (!CFG.ONESIGNAL_APP_ID || !window.OneSignalDeferred || PUSH.started) return;
@@ -1531,24 +1586,62 @@ function initPush() {
       notifyButton: { enable: false },
     })).then(() => OneSignal.login(S.me.user.id)).then(() => {
       PUSH.os = OneSignal; PUSH.granted = OneSignal.Notifications.permission;
-      OneSignal.Notifications.addEventListener('permissionChange', g => { PUSH.granted = g; });
+      OneSignal.Notifications.addEventListener('permissionChange', g => { PUSH.granted = g; refreshBars(); });
+      pushSync();
       refreshBars();  // show the "turn on" bar if needed
     }).catch(e => { PUSH.err = String((e && e.message) || e).slice(0, 160); console.warn('push init', e); });
   });
 }
 function pushBlocked() { return !!window.Notification && Notification.permission === 'denied'; }
+/** What the phone says now, and: allowed on the phone but not connected (the icon added again, or allowed in Settings while the app
+ *  was open) → connect it, no tap needed. */
+function pushSync() {
+  const os = PUSH.os; if (!os) return;
+  PUSH.granted = os.Notifications.permission;
+  const sub = os.User && os.User.PushSubscription;
+  if (!PUSH.granted || !sub || sub.optedIn || !sub.optIn || PUSH.opting) return;
+  PUSH.opting = true;
+  Promise.resolve().then(() => sub.optIn()).catch(() => {}).then(() => { PUSH.opting = false; refreshBars(); });
+}
+/** Where this phone stands with alerts, in one word. The banner, the menu's line and what's reported to the office all go by it.
+ *  old: an icon from the old address · browser: an iPhone not in the Home Screen app (alerts can't work there, so never "blocked" or
+ *  "turn on": until 18 Dec, ✕ on the install banner left "Alerts are blocked… Phone Settings", which fixes nothing in a browser) ·
+ *  blocked: refused on the phone · off: not asked yet · unsub: allowed but not connected · on. */
+function pushCase() {
+  if (!CFG.ONESIGNAL_APP_ID) return 'none';
+  if (OLD_ICON && IS_IOS) return 'old';
+  if (IS_IOS && !IS_STANDALONE) return 'browser';
+  if (PUSH.err) return 'error';
+  if (window.__osLoadErr) return 'offline';
+  if (!PUSH.os) return 'wait';
+  if (!PUSH.granted && pushBlocked()) return 'blocked';
+  if (!PUSH.granted) return 'off';
+  const sub = PUSH.os.User && PUSH.os.User.PushSubscription;
+  return sub && sub.optedIn ? 'on' : 'unsub';
+}
 /** One line for the account menu, so anyone can see (and screenshot) why alerts aren't arriving. */
 function pushStatus() {
-  if (!CFG.ONESIGNAL_APP_ID) return 'not set up yet';
-  if (IS_IOS && !IS_STANDALONE) return 'open the app from your Home Screen icon';
-  if (PUSH.err) return 'error: ' + PUSH.err;
-  if (window.__osLoadErr) return "couldn't reach OneSignal (check signal)";
-  if (!PUSH.os) return 'connecting…';
-  if (pushBlocked()) return 'blocked in phone Settings';
-  if (!PUSH.granted) return 'off (tap 🔔 Turn on)';
-  const sub = PUSH.os.User && PUSH.os.User.PushSubscription;
-  return sub && sub.optedIn ? 'on ✅' : 'allowed, not subscribed yet';
+  return { none: 'not set up yet', old: 'this is the old icon: swap it for the new one', browser: 'open the app from your Home Screen icon', error: 'error: ' + PUSH.err,
+    offline: "couldn't reach OneSignal (check signal)", wait: 'connecting…', blocked: 'switched off on this phone', off: 'off (tap 🔔 Turn on)',
+    on: 'on ✅', unsub: 'allowed, not subscribed yet' }[pushCase()];
 }
+/** Tell the office where this phone stands, each time it changes and again after a week: Team → Alerts check shows it next to their
+ *  name, so nobody has to work it out from a screenshot. No phone details: the state, iPhone / Android / computer, app or browser.
+ *  A few seconds after the last change, so "connecting → off → on" is one line, the last one. */
+const PUSH_REP_MS = 5000;
+function pushReport() {
+  clearTimeout(PUSH.repT);
+  PUSH.repT = setTimeout(() => {
+    const pc = pushCase();
+    if (!S.me || !S.token || pc === 'none' || pc === 'wait' || !navigator.onLine) return;
+    const where = (IS_IOS ? 'iPhone' : IS_ANDROID ? 'Android' : 'computer') + ' · ' + (OLD_ICON ? 'old icon' : IS_STANDALONE ? 'app' : 'browser');
+    const key = S.me.user.id + '|' + pc + '|' + where, last = store.get('pushRep') || {};
+    if (last.key === key && Date.now() - last.at < 7 * 86400000) return;
+    call('alertState', { state: pc, where: where }).then(() => store.set('pushRep', { key: key, at: Date.now() }), () => {});
+  }, PUSH_REP_MS);
+}
+// Back from the phone's Settings: read the permission again (the banner goes by itself once it's on)
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.me) { pushSync(); refreshBars(); } });
 
 
 // ───── Shared list bits ─────
@@ -5500,12 +5593,21 @@ function drawAlerts(r) {
     : !p.logins ? '<span class="pill red">Never logged in</span>'
     : p.status === 'off' || p.status === 'never' ? '<span class="pill amber">Logged in · alerts off</span>'
     : '<span class="pill">Can\'t check' + (p.note ? ' · ' + h(p.note) : '') + '</span>';
-  const how = p => p.status === 'on' ? '📲 ' + h(p.devices || 'phone') + (p.phones > 1 ? ' (' + p.phones + ')' : '') + (p.last_active ? ' · last opened ' + h(fmtTs(p.last_active)) : '')
-    : '✉️ Gets alerts by email instead: ' + h(p.email);
+  // What their own phone says (18 Dec): why it isn't getting alerts, and what they do about it
+  const SAID_FIX = { old: 'They delete the icon and add the app again from Safari (the banner on their phone has the steps).', browser: 'They open the app from their Home Screen icon, not from a link.',
+    blocked: 'They switch notifications back on for the app in their phone\'s Settings (the banner has the steps).', off: 'They tap 🔔 Turn on in the app.' };
+  const said = p => p.said && p.said.state !== 'on' ? '<div class="small asaid" data-said="' + h(p.said.state) + '">📱 Their phone says: <b>' + h(p.said.says) + '</b> (' + h(p.said.where) + ', ' + h(fmtTs(p.said.at)) + '). ' +
+    h(SAID_FIX[p.said.state] || '') + '</div>' : '';
+  const how = p => (p.status === 'on' ? '📲 ' + h(p.devices || 'phone') + (p.phones > 1 ? ' (' + p.phones + ')' : '') + (p.last_active ? ' · last opened ' + h(fmtTs(p.last_active)) : '')
+    : '✉️ Gets alerts by email instead: ' + h(p.email)) + said(p);
   const row = p => '<div class="trow"><span class="av co-' + h(p.company) + '">' + h(initials(p.name)) + '</span><div class="main"><div class="name">' + h(p.name) + ' <span class="co ' + h(p.company) + '">' + h(p.company) + '</span></div>' +
     '<div class="sub">' + how(p) + '</div><div class="pills">' + pill(p) + '</div></div>' +
     (p.status === 'on' ? '<button class="btn ghost sm" data-test="' + h(p.id) + '">Test</button>' : '') + '</div>';
+  // Everyone whose phone says something's wrong, whatever OneSignal thinks (it can still count an old icon's phone as on)
+  const why = {}; P.forEach(p => { if (p.said && p.said.state !== 'on') why[p.said.says] = (why[p.said.says] || 0) + 1; });
+  const whyLine = Object.keys(why).sort((a, b) => why[b] - why[a]).map(k => why[k] + ' ' + k).join(' · ');
   const sys = [
+    whyLine ? '📱 What their phones say: ' + h(whyLine) : '',
     r.push ? (r.pushError ? '⚠️ Phone alerts: couldn\'t reach OneSignal (' + h(r.pushError) + ')' : '✅ Phone alerts: connected (OneSignal)') : '❌ Phone alerts: OneSignal keys missing in Script properties. Everyone gets email only.',
     r.mailLeft < 0 ? '' : (r.mailLeft >= 50 ? '✅' : '⚠️') + ' Email backup: ' + r.mailLeft + ' emails left today',
     r.timersMissing.length ? '❌ Scheduled alerts not running: ' + h(r.timersMissing.join(', ')) + '. In Apps Script, run <b>setup</b> once.' : '✅ Scheduled alerts running (check-in, 12:00 thank-yous, 18:00 + Friday round-ups)',

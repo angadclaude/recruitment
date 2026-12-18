@@ -2280,7 +2280,7 @@ const STAFF_ACTIONS = {
   saveNotes: saveNotes, markInRoom: markInRoom, saveOutcome: saveOutcome,
   adminDecision: adminDecision, setPayExcluded: setPayExcluded, fixEligibility: fixEligibility, fixConviction: fixConviction, reassignBooker: reassignBooker,
   markSent: markSent, payReport: payReport, listUsers: listUsers, saveUser: saveUser, deleteUser: deleteUser,
-  alertsCheck: alertsCheck, testAlert: testAlert, sendSetupEmails: sendSetupEmails, adminCode: adminCode,
+  alertsCheck: alertsCheck, testAlert: testAlert, sendSetupEmails: sendSetupEmails, adminCode: adminCode, alertState: alertState,
   chaseOutcomes: chaseOutcomes, chaseList: chaseList, academyList: academyList, markDay1: markDay1, markConfirmed: markConfirmed,
   onboardStep: onboardStep, onboardPreview: onboardPreview, onboardSend: onboardSend, setBrand: setBrand,
   saveBooking: saveBooking, bookingAction: bookingAction, bookingList: bookingList, applicantAction: applicantAction,
@@ -2873,6 +2873,30 @@ function oneSignalUsers(ids, k) {
   return out;
 }
 
+// What each phone says about its own alerts (Angad, 18 Dec 2026: "A lot of the users, even though they've got the app, they've downloaded
+// it and turned the notifications on, they still get this error"). OneSignal only knows whether a phone is subscribed. The app knows why
+// it isn't: opened from an icon added at the old address, opened in a browser instead of the Home Screen app, or switched off on the
+// phone. It reports that (pushReport in the app) as a Log line, "alert_state · blocked · iPhone · app": the state, the kind of phone and
+// app or browser, nothing else. Alerts check shows the newest one next to each name.
+const ALERT_SAID = { old: 'the old icon', browser: 'opened in the browser, not the app', blocked: 'switched off on the phone', off: 'not turned on yet',
+  unsub: 'allowed but not connected', on: 'on', error: 'an error', offline: 'couldn\'t reach OneSignal' };
+const ALERT_SAID_DAYS = 14;
+function alertState(req, u) {
+  const st = String(req.state || ''), where = String(req.where || '');
+  if (!Object.prototype.hasOwnProperty.call(ALERT_SAID, st) || !/^(iPhone|Android|computer) · (app|browser|old icon)$/.test(where)) throw new Error('Unknown alert state');
+  log(u, 'alert_state', '', st + ' · ' + where);
+  return { ok: true };
+}
+/** The last thing each person's phone said, by name: the newest alert_state line of the last ALERT_SAID_DAYS. */
+function alertsSaid() {
+  const from = addDays(todayStr(), -ALERT_SAID_DAYS), out = {};
+  readTable('Log').forEach(l => {
+    if (l.action !== 'alert_state' || String(l.at).slice(0, 10) < from) return;
+    const m = /^([a-z]+) · (.+)$/.exec(String(l.detail));
+    if (m && Object.prototype.hasOwnProperty.call(ALERT_SAID, m[1])) out[l.user] = { state: m[1], says: ALERT_SAID[m[1]], where: m[2], at: l.at };  // later lines are newer
+  });
+  return out;
+}
 const SETUP_TIMERS = ['keepWarm', 'dailyMaintenance', 'weeklyProgressEmails', 'saturdayDeadlineEmails', 'mondayPayReportEmail'];
 /** Everyone with access: phone alerts on / off / never set up, logged in or not, plus the system checks
  *  (OneSignal keys, email allowance left today, scheduled timers, last round-ups). */
@@ -2887,11 +2911,12 @@ function alertsCheck(req, u) {
   const p = PropertiesService.getScriptProperties();
   let mailLeft = -1; try { mailLeft = MailApp.getRemainingDailyQuota(); } catch (e) { /* not available */ }
   const timers = ScriptApp.getProjectTriggers().map(t => t.getHandlerFunction());
+  const said = alertsSaid();
   return {
     push: !!k, pushError: osErr, mailLeft: mailLeft,
     timersMissing: SETUP_TIMERS.filter(f => timers.indexOf(f) < 0),
     lastDigest: p.getProperty('DIGEST_SENT') || '', lastThanksReminder: p.getProperty('THANKS_REMINDED') || '',
-    people: users.map(x => Object.assign({ id: x.id, name: x.name, company: x.company, roles: rolesOf(x), email: x.email, logins: logins[x.id] || 0 },
+    people: users.map(x => Object.assign({ id: x.id, name: x.name, company: x.company, roles: rolesOf(x), email: x.email, logins: logins[x.id] || 0, said: said[x.name] || null },
       os[x.id] || { status: k ? 'unknown' : 'no-push', phones: 0 })).sort((a, b) => a.name.localeCompare(b.name)),
   };
 }
@@ -2913,7 +2938,7 @@ function setupEmailHtml(x) {
     'Set it up once on your phone (2 minutes):</p><ol>' +
     '<li>Open <a href="' + link + '">' + link + '</a></li>' +
     '<li>Log in with <b>' + esc(x.email) + '</b>. We\'ll email you a 6-digit code.</li>' +
-    '<li><b>iPhone:</b> tap <b>Share</b> → <b>Add to Home Screen</b>, then open the app from the new icon (alerts only work from the icon). <b>Android:</b> tap <b>Install</b> when it asks.</li>' +
+    '<li><b>iPhone:</b> in <b>Safari</b>, tap <b>Share</b> → <b>Add to Home Screen</b> (leave <b>Open as Web App</b> switched on), then open the app from the new icon: alerts only work from the icon, never from a link. Had the app before October? Delete the old icon first. <b>Android:</b> tap <b>Install</b> when it asks.</li>' +
     '<li>Tap <b>🔔 Turn on</b> → <b>Allow</b>.</li>' +
     '<li>Check it worked: tap your initials (top right). It should say <b>Alerts: on ✅</b></li></ol>' +
     '<p>Until alerts are on, you\'ll get them by email instead, which is slower. Set it up today.</p>';
