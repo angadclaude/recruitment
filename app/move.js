@@ -5,6 +5,9 @@
 //    for candidates, who they are (lr_cand) in the #, which never reaches any server. Not while something on this phone
 //    is still waiting to reach Google (it sends from here first; the next open moves).
 //  - on the new address: take the login from the #, then clear the # from the address bar.
+//  - an icon added to the Home Screen at an OLD address still opens the old page, which forwards here: the mark lr_app goes with it
+//    (18 Dec 2026). An iPhone shows the new address inside a Safari frame then, where alerts can never be switched on, whatever its
+//    Settings say; the app reads lr_oldicon and tells them to swap the icon (JS.html: OLD_ICON).
 'use strict';
 const KEYS = ['lr_tok', 'lr_cand'];
 module.exports = function moveScript(to, from) {
@@ -17,6 +20,7 @@ module.exports = function moveScript(to, from) {
       if (m) {
         var got = JSON.parse(decodeURIComponent(m[1]));
         K.forEach(function (k) { if (typeof got[k] === 'string' && !ls.getItem(k)) ls.setItem(k, got[k]); });
+        if (got.lr_app === '1') { try { window.sessionStorage.setItem('lr_oldicon', '1'); } catch (e) {} }
         history.replaceState(history.state, '', location.href.replace(/#.*$/, ''));
       }
     } catch (e) {}
@@ -25,6 +29,7 @@ module.exports = function moveScript(to, from) {
       try { if (JSON.parse(ls.getItem('lr_outbox') || '[]').length || Object.keys(JSON.parse(ls.getItem('lr_sendq') || '{}')).length) return; } catch (e) {}
       var carry = {}, n = 0;
       K.forEach(function (k) { var v = ls.getItem(k); if (v && v !== 'null') { carry[k] = v; n++; } });
+      try { if (navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)) { carry.lr_app = '1'; n++; } } catch (e) {}
       location.replace(T + h.slice(F[i].length).replace(/#.*$/, '') + (n ? '#lr_move=' + encodeURIComponent(JSON.stringify(carry)) : ''));
       return;
     }

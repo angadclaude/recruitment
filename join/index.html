@@ -10,6 +10,7 @@
       if (m) {
         var got = JSON.parse(decodeURIComponent(m[1]));
         K.forEach(function (k) { if (typeof got[k] === 'string' && !ls.getItem(k)) ls.setItem(k, got[k]); });
+        if (got.lr_app === '1') { try { window.sessionStorage.setItem('lr_oldicon', '1'); } catch (e) {} }
         history.replaceState(history.state, '', location.href.replace(/#.*$/, ''));
       }
     } catch (e) {}
@@ -18,6 +19,7 @@
       try { if (JSON.parse(ls.getItem('lr_outbox') || '[]').length || Object.keys(JSON.parse(ls.getItem('lr_sendq') || '{}')).length) return; } catch (e) {}
       var carry = {}, n = 0;
       K.forEach(function (k) { var v = ls.getItem(k); if (v && v !== 'null') { carry[k] = v; n++; } });
+      try { if (navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)) { carry.lr_app = '1'; n++; } } catch (e) {}
       location.replace(T + h.slice(F[i].length).replace(/#.*$/, '') + (n ? '#lr_move=' + encodeURIComponent(JSON.stringify(carry)) : ''));
       return;
     }
@@ -42,16 +44,16 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preload" href="fonts/anton-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/oswald-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=6b3bdc96">
+  <link rel="stylesheet" href="app.css?v=68fc9eed">
 </head>
 <body>
   <div id="boot" data-mode="staff" data-k="" data-cid=""></div>
   <div id="app"><div class="loading">Loading…</div></div>
   <div id="toast" class="toast" hidden></div>
   <script>(function () { var q = new URLSearchParams(location.search), b = document.getElementById('boot').dataset; b.k = q.get('t') || ''; b.cid = q.get('c') || ''; })();</script>
-  <script src="config.js?v=6b3bdc96"></script>
-  <script src="logos.js?v=6b3bdc96"></script>
-  <script src="qr.js?v=6b3bdc96"></script>
+  <script src="config.js?v=68fc9eed"></script>
+  <script src="logos.js?v=68fc9eed"></script>
+  <script src="qr.js?v=68fc9eed"></script>
   <script>
     window.OneSignalDeferred = window.OneSignalDeferred || [];
     if ((window.APP_CONFIG || {}).ONESIGNAL_APP_ID) {
@@ -59,7 +61,7 @@
       s.onerror = function () { window.__osLoadErr = true; }; document.head.appendChild(s);
     }
   </script>
-  <script src="bulletin.js?v=6b3bdc96"></script>
-  <script src="app.js?v=6b3bdc96"></script>
+  <script src="bulletin.js?v=68fc9eed"></script>
+  <script src="app.js?v=68fc9eed"></script>
 </body>
 </html>
