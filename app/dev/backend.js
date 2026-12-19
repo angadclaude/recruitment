@@ -94,39 +94,81 @@ async function outbox() {
 
 // 4. The live copy in the Google Sheet (server/mirror.js): a starter's photo (too long for a Sheet cell) goes as a note, and a
 //    tab Google refuses is skipped and tried again, never in the way of the tabs after it (11 Nov: Users stood still 9 days).
+//    19 Dec: on a real (in-memory) Postgres, with every read counted. The copy used to download every tab whole each 5 minutes
+//    to find that nothing had changed (8.8 MB a run on the live data, 7 MB of it photos): Supabase restricted the organisation
+//    for it. Now the database works out the fingerprints, rows are downloaded only for a tab that changed, and a photo never
+//    leaves the database.
 async function mirror() {
   const { mirrorToSheet, CELL_MAX } = require('../../server/mirror');
   const photo = 'data:image/jpeg;base64,' + 'A'.repeat(140000);
   const tabs = { Candidates: [['c1', 'Lucy Test']], Codes: [['x']], StarterPhotos: [['a1', photo, '2026-11-02 10:40']], Users: [['u1', 'Christie Zammit']],
-    Log: [['2026-11-02 10:00', 'x'.repeat(CELL_MAX + 500)]] };
-  const props = {}, got = {}; let refuse = 'Candidates', calls = 0;
-  const sql = (str, ...v) => {
-    const q = str.join('?');
-    if (/from jl\.tabs/.test(q)) return Promise.resolve(Object.keys(tabs).sort().map(n => ({ name: n, headers: ['id', 'b', 'c'] })));
-    if (/from jl\.rows/.test(q)) return Promise.resolve(tabs[v[0]].map(r => ({ vals: r })));
-    if (/^select val from jl\.props/.test(q.trim())) return Promise.resolve(props[v[0]] ? [{ val: props[v[0]] }] : []);
-    if (/insert into jl\.props/.test(q)) { props[v[0]] = v[1]; return Promise.resolve([]); }
-    throw new Error('unexpected query: ' + q);
+    Log: [['2026-11-02 10:00', 'x'.repeat(CELL_MAX + 500)]], Applicants: [] };
+  const pg = new PGlite(); await pg.waitReady; await pg.exec(SCHEMA);
+  const put = (tab, r) => pg.query('insert into jl.rows (tab, vals) values ($1, $2::text::jsonb)', [tab, JSON.stringify(r)]);
+  for (const n of Object.keys(tabs)) {
+    await pg.query('insert into jl.tabs (name, headers) values ($1, $2::text::jsonb)', [n, JSON.stringify(['id', 'b', 'c'])]);
+    for (const r of tabs[n]) await put(n, r);
+  }
+  // Every read the copy makes: what it asked for, and what came back (as the characters it would be on the wire)
+  let reads = [];
+  const sql = (s, ...v) => {
+    const q = s.reduce((a, x, i) => a + '$' + i + x);
+    return pg.query(q, v).then(r => { reads.push({ q: q.replace(/\s+/g, ' ').trim(), back: JSON.stringify(r.rows) }); return r.rows; });
   };
+  const size = () => reads.reduce((n, r) => n + r.back.length, 0), rowReads = () => reads.filter(r => /from jl\.rows r where r\.tab = \$/.test(r.q)).length;
+  const got = {}; let refuse = 'Candidates', calls = 0;
   const relay = (action, x) => {  // Google: refuses the tab it's told to, and any cell over its limit
     calls++;
     if (x.tab === refuse) return Promise.reject(new Error('Service Spreadsheets failed'));
     if (x.rows.some(r => r.some(c => String(c).length > CELL_MAX))) return Promise.reject(new Error('Your input contains more than the maximum of 50000 characters in a single cell.'));
     got[x.tab] = x.rows; return Promise.resolve({ tab: x.tab, rows: x.rows.length });
   };
+  const run = async o => { reads = []; calls = 0; Object.keys(got).forEach(k => { delete got[k]; }); return mirrorToSheet(sql, relay, o); };
   const err = console.error; console.error = () => {};
-  const first = await mirrorToSheet(sql, relay);
+  const first = await run();
   ok(got.StarterPhotos && got.StarterPhotos[0][1] === '(picture: in the app)' && got.StarterPhotos[0][0] === 'a1' && got.StarterPhotos[0][2] === '2026-11-02 10:40',
     'live copy: a starter\'s photo (140,000 characters, a Sheet cell holds 50,000) goes as "(picture: in the app)", its id and date kept');
+  ok(!reads.some(r => /A{500}/.test(r.back)) && size() < photo.length,
+    'live copy: the photo itself never leaves the database: the note is put in its place there (' + size() + ' characters read in all, the photo alone is ' + photo.length + ')');
   ok(got.Users && got.Users[0][1] === 'Christie Zammit' && first.some(x => x.tab === 'Candidates' && /Spreadsheets failed/.test(x.error)) && !got.Candidates,
     'live copy: a tab Google refuses is reported and skipped; the tabs after it (Users) are still copied');
   ok(got.Log && got.Log[0][1].length === CELL_MAX && /cut: too long for a Sheet cell/.test(got.Log[0][1]), 'live copy: any other cell too long for the Sheet is cut with a note, so its tab still goes');
   ok(!got.Codes && !first.some(x => x.tab === 'Codes'), 'live copy: never the login tabs');
-  refuse = ''; calls = 0;
-  const second = await mirrorToSheet(sql, relay);
+  ok(got.Applicants && got.Applicants.length === 0 && first.some(x => x.tab === 'Applicants' && x.rows === 0), 'live copy: a tab with nobody in it yet is copied too (its headers, no rows)');
+  refuse = '';
+  const second = await run();
+  ok(calls === 1 && second.length === 1 && second[0].tab === 'Candidates' && second[0].rows === 1 && got.Candidates && rowReads() === 1,
+    'live copy: 5 minutes later only the refused tab is read and sent again (' + calls + ' call); unchanged tabs are left alone');
+  // Nothing changed: the fingerprints (worked out by the database) and the ones kept from last time, and not one row
+  const third = await run();
+  ok(third.length === 0 && calls === 0 && reads.length === 2 && rowReads() === 0 && size() < 1500,
+    'live copy: a run with nothing changed downloads no rows at all: ' + reads.length + ' small reads, ' + size() + ' characters (it used to be every tab, whole)');
+  // One person edited, one added: only their tabs are read and sent
+  await pg.query(`update jl.rows set vals = '["u1","Christie Zammit","JUSS"]'::jsonb where tab = 'Users'`);
+  await put('Applicants', ['w1', 'Sam Web', '']);
+  const fourth = await run();
+  ok(fourth.map(x => x.tab + ' ' + x.rows).join() === 'Applicants 1,Users 1' && rowReads() === 2 && got.Users[0][2] === 'JUSS' && got.Applicants[0][1] === 'Sam Web' && (await run()).length === 0,
+    'live copy: an edit and a new row are picked up, and only their two tabs are read (' + fourth.map(x => x.tab).join(', ') + '); then nothing again');
+  // A new column (its header added, the rows as they were): the tab goes again with it
+  await pg.query(`update jl.tabs set headers = '["id","b","c","d"]'::jsonb where name = 'Users'`);
+  const fifth = await run();
+  ok(fifth.length === 1 && fifth[0].tab === 'Users' && (await run()).length === 0, 'live copy: a new column\'s header alone sends its tab again');
+  // A photo retaken (same row, new picture): StarterPhotos goes again, still as the note, still without the picture leaving
+  await pg.query('update jl.rows set vals = $1::text::jsonb where tab = $2', [JSON.stringify(['a1', photo.replace(/A{9}$/, 'BBBBBBBBB'), '2026-11-02 10:40']), 'StarterPhotos']);
+  const sixth = await run();
+  ok(sixth.length === 1 && sixth[0].tab === 'StarterPhotos' && got.StarterPhotos[0][1] === '(picture: in the app)' && size() < 1500,
+    'live copy: a retaken photo is noticed (the database compares the pictures themselves) and still isn\'t downloaded (' + size() + ' characters)');
+  // { force: true }: every tab, changed or not; never the login tabs
+  const forced = await run({ force: true });
+  ok(forced.map(x => x.tab).join() === 'Applicants,Candidates,Log,StarterPhotos,Users' && calls === 5 && forced.every(x => !x.error) && (await run()).length === 0,
+    'live copy: { force: true } still sends every tab (' + forced.map(x => x.tab).join(', ') + '), and the next run is quiet again');
+  // The fingerprints kept before 19 Dec (a SHA-1 worked out on Vercel) are another kind: each tab goes once more, then never again for nothing
+  await pg.query("update jl.props set val = 'da39a3ee5e6b4b0d3255bfef95601890afd80709' where key like 'MIRROR_HASH_%'");
+  const moved = await run(), kept = (await pg.query("select val from jl.props where key like 'MIRROR_HASH_%'")).rows;
   console.error = err;
-  ok(calls === 1 && second.length === 1 && second[0].tab === 'Candidates' && second[0].rows === 1 && got.Candidates,
-    'live copy: 5 minutes later only the refused tab is sent again (' + calls + ' call); unchanged tabs are left alone');
+  ok(moved.length === 5 && moved.every(x => !x.error) && kept.length === 5 && kept.every(r => /^v2:[0-9a-f]{32}$/.test(r.val)) && (await run()).length === 0,
+    'live copy: the old kind of fingerprint sends each tab once more (' + moved.length + '), is replaced by the new kind, and the run after sends nothing');
+  await pg.close();
 }
 
 // 5. A tab's columns only ever grow at the end. Rows are written by column position, so readTable refuses a tab whose columns
