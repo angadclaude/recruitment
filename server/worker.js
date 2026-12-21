@@ -242,14 +242,14 @@ const ctx = {
   __triggers: [],
 };
 
-// Tests only: the fake OneSignal from app/dev/gas.js. __pushOff = no phone subscribed, __pushNever = no OneSignal record.
+// Tests only: the fake OneSignal from app/dev/gas.js. __pushOff = no phone subscribed, __pushNever = no OneSignal record, __pushSubs[id] = theirs.
 const TEST = { pushes: [] };
 function fakeFetch(o) {
   const look = /\/users\/by\/external_id\/([^/?]+)$/.exec(o.url);
   if (look) {
     const id = decodeURIComponent(look[1]);
     if ((ctx.__pushNever || []).includes(id)) return { code: 404, text: '{"errors":["not found"]}' };
-    const subs = (ctx.__pushOff || []).includes(id) ? [{ type: 'SafariPush', enabled: false, notification_types: -2 }] : [{ type: 'SafariPush', enabled: true, notification_types: 1, device_model: 'iPhone' }];
+    const subs = (ctx.__pushSubs || {})[id] || ((ctx.__pushOff || []).includes(id) ? [{ type: 'SafariPush', enabled: false, notification_types: -2 }] : [{ type: 'SafariPush', enabled: true, notification_types: 1, device_model: 'iPhone' }]);
     return { code: 200, text: JSON.stringify({ properties: { last_active: 1760000000 }, subscriptions: subs }) };
   }
   const body = JSON.parse(o.payload);

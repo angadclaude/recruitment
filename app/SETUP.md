@@ -149,6 +149,10 @@ Applicants from Teamtailor are called by **Jess, Rubal or Angad** (`BOOK_TEAM` i
 - **📲 "You're in the browser, not the app"**: they opened a link (WhatsApp, email). They open the app from their Home Screen icon instead. No icon yet: the same steps, without the delete.
 - **🔕 "Alerts are switched off for this app on your iPhone"**: iPhone **Settings** → **Notifications** → **Juss & Link Recruitment App** → **Allow Notifications** (already on? off and on again) → close the app fully and open it again. Still there: delete the icon and add it again.
 
+- **⚠️ "Alerts couldn't connect on this phone"** (21 Dec): close the app fully and open it again. Still there: tap **How**, or send the office a screenshot of the **Alerts:** line under your initials.
+
+Since 21 Dec the app checks first: if someone's alerts are already reaching that phone (an old icon set up before October can still get them), it doesn't show a banner at all.
+
 The banner used to be hidden behind the big header card on **Today** and **Mine**, so people never saw **🔔 Turn on** there: it shows on every tab now. **Team → Alerts check** shows what each person's phone says is wrong and what they need to do.
 
 **The reminders are the office phone's job (17 Dec):** at 18:00 **only the office phone's login** gets *"📲 15 to remind for tomorrow"*, for everyone booked for the next day whoever booked them (Indeed, by hand), and *"📲 5 of Megan's to remind for tomorrow"* for Megan's. Tap it → the reminders list → **💬 WhatsApp** or **📱 Text** on each. Jess, Rubal and Angad no longer get that alert, but can still send any reminder from **Book Appts → 📲 Send tomorrow's reminders** (a sent one shows *✓ Sent 18:05 · Renzy* on everyone's phone, so nobody is sent it twice). **If whoever has the office phone is off, hand the phone to someone that evening: nobody else is told.** BAs' own bookings are still theirs (their alert is at 22:00).
