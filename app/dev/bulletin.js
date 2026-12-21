@@ -176,6 +176,38 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   ok(dec.attended === 4 && names(dec) === 'Hasini 2, Jess 2' && dec.office.attended === 1 && /the office's 1 attended/.test(decNote) && fri.attended === 0 && fri.office.attended === 2 && !fri.rows.length,
     'Tue 15 Dec: Jess\'s 2 are on the poster (' + dec.attended + ' attended, Top performers "' + names(dec) + '"), the other admin\'s 1 is still the office\'s ("' + decNote.trim() + '"), and her appointments the week before still read as the office\'s');
 
+  // Moving forward, Jess and Renzy are off the bulletins (Angad, 21 Dec 2026: "take off Jess and Renzy because she's recruiting for the
+  // office… Of the bulletins"): Jess's appointments from Mon 21 Dec are the office's again; Renzy (the recruiter, an admin) never counted
+  console.log('Jess and Renzy are off the bulletins from Mon 21 Dec');
+  await setTime('2026-12-22T12:00:00+00:00'); await ctx.clock.setSystemTime(new Date(Date.now() + CLOCK_OFF));
+  // A month on from the test's first login, which has run out: log in again, here and on the page
+  const admin2 = await loginApi(await ev('usersAll().filter(u => isAdmin(u) && truthy(u.active))[0].email'));
+  await p.evaluate(t => localStorage.setItem('lr_tok', JSON.stringify(t)), admin2);
+  await api(admin2, 'saveUser', { user: { name: 'Renzy Mendes', email: 'renzy@example.com', company: 'JUSS', roles: ['booker', 'admin'], active: true } });
+  const renzyId = (await api(admin2, 'listUsers')).users.find(u => u.name === 'Renzy Mendes').id;
+  const xmasRows = [].concat(appt('2026-12-21', 'Jess Grace', 2), appt('2026-12-21', 'Hasini Perera', 2), appt('2026-12-21', 'Nathan Mcgrath', 2))
+    .concat(appt('2026-12-21', '', 2).map(r => Object.assign(r, { booker_id: renzyId, booker_name: 'Renzy Mendes' })));
+  await ev(`(() => { const rows = ${JSON.stringify(xmasRows)};
+    rows.forEach(r => appendRow('Candidates', Object.assign({ created_at: nowStr(), week_ending: weekEnding(r.attended_date), over18: 'Yes', rtw: 'British or Irish citizen', in_room: 'TRUE', rag: 'G', stars: '4', company: 'JUSS' }, r)));
+    delete MEMO.Candidates; return rows.length; })()`);
+  await p.goto(APP + 'index.html'); await p.waitForSelector('.tabbar button[data-tab=today]');
+  await p.click('.tabbar button[data-tab=today]'); await p.waitForSelector('#bullDaily');
+  await p.click('#bullDaily'); await infoIs('"kind":"daily"');
+  await p.click('.daybar .dchip[data-d="2026-12-21"]'); await infoIs('"day":"2026-12-21"');
+  const xmas = await info(), xmasNote = await notes();
+  const xwk = await kind('weekly');
+  ok(xmas.attended === 4 && names(xmas) === 'Hasini 2, Nathan 2' && xmas.office.attended === 4 && /the office's 4 attended/.test(xmasNote) &&
+    !/Jess|Renzy/.test(JSON.stringify(xwk.rows)) && xwk.office.attended === 4,
+    'Mon 21 Dec: Jess\'s 2 and Renzy\'s 2 are the office\'s, off the poster ("' + names(xmas) + '", "' + xmasNote.trim() + '"), and off the Week top 5 too ("' + names(xwk) + '")');
+  await back(); await p.click('#bullDaily'); await infoIs('"kind":"daily"');
+  await p.click('.daybar .dchip[data-d="2026-12-21"]'); await infoIs('"day":"2026-12-21"');
+  await p.click('#bwprev'); await infoIs('"day":"2026-12-14"');
+  await p.click('.daybar .dchip[data-d="2026-12-15"]'); await infoIs('"day":"2026-12-15"');
+  const dec2 = await info();
+  const payX = await api(admin2, 'payReport', { weekEnding: '2026-12-27' }), jessX = payX.rows.find(r => r.name === 'Jess Grace');
+  ok(names(dec2) === 'Hasini 2, Jess 2' && jessX && jessX.admin === true && jessX.attended === 2 && !payX.rows.some(r => r.name === 'Renzy Mendes'),
+    'moving forward only: Tue 15 Dec\'s poster still has Jess ("' + names(dec2) + '"); Appts Attended still has her row for w/e 27 Dec (' + jessX.attended + ' attended, no incentive), and Renzy has none');
+
   await browser.close();
   require('./watch').report(pageErrors); passed++;
   console.log('\nALL ' + passed + ' BULLETIN CHECKS PASSED (' + (process.env.JL_BACKEND === 'pg' ? 'Supabase back end' : 'Google back end') + ')');

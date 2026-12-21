@@ -120,7 +120,11 @@ const CONFIG = {
   BOOK_CREDIT: [{ by: 'Angad Oshan', source: 'Indeed', to: 'Jess Grace', since: '2026-12-16' }],  // since: never before that day (the test runs' days)
   // Admins whose appointments are on the bulletins all the same (the office's aren't: Angad, 19–20 Nov). Jess since 16 Dec, for the
   // Indeed appointments credited to her. Only the bulletins: Day 1, the poster and the bell sheets still read her as Office.
-  BULLETIN_NOT_OFFICE: [{ name: 'Jess Grace', since: '2026-12-14' }],  // since: from that week's appointments on (earlier weeks read as they happened)
+  // since: from that week's appointments on (earlier weeks read as they happened). until: the last day they're on the bulletins
+  // (Angad, 21 Dec 2026: "moving forward, I want you to take off Jess and Renzy because she's recruiting for the office… Of the
+  // bulletins"): Jess's appointments from Mon 21 Dec are the office's again, off every poster; up to Sun 20 Dec they read as they did.
+  // Renzy (the recruiter, an admin and in OFFICE_BOOKERS) was never on them. Appts Attended keeps Jess's row (it goes by since only)
+  BULLETIN_NOT_OFFICE: [{ name: 'Jess Grace', since: '2026-12-14', until: '2026-12-20' }],
   // Badges (Angad, 10 Nov: printed from the app, not Canva): NDCS's expiry unless one is typed for them. HelloFresh's is on its artwork.
   BADGE_EXPIRY: { FR: '2027-03-31' },
   // Who makes them (Angad, 10 Nov: "Jess and Rubal and Christy should be able to do it from their accounts, these three people only"), by name.
@@ -1249,8 +1253,8 @@ function me(req, u) {
     rtw: RTW.map(r => ({ label: r[0], level: r[1] })),
     address: CONFIG.OFFICE_ADDRESS,
     payTarget: CONFIG.PAY_TARGET,
-    bulletinNotOffice: (CONFIG.BULLETIN_NOT_OFFICE || []).map(e => ({ u: usersAll().filter(x => namedAs(x, e.name))[0], since: e.since || '' }))
-      .filter(e => e.u).map(e => ({ id: e.u.id, since: e.since })),  // their appointments are on the bulletins (Jess, 16 Dec)
+    bulletinNotOffice: (CONFIG.BULLETIN_NOT_OFFICE || []).map(e => ({ u: usersAll().filter(x => namedAs(x, e.name))[0], since: e.since || '', until: e.until || '' }))
+      .filter(e => e.u).map(e => ({ id: e.u.id, since: e.since, until: e.until })),  // their appointments are on the bulletins (Jess, 14 to 20 Dec)
     deadlineTime: CONFIG.OUTCOME_DEADLINE_TIME, deadlineLabel: deadlineLabel(),
     links: { checkin: publicLink('checkin'), eval: publicLink('eval'), staff: staffUrl('') },
     signoff: CONFIG.ACADEMY_SIGNOFF,
@@ -1759,6 +1763,7 @@ function payReport(req, u) {
   // An admin whose appointments count like a booker's (CONFIG.BULLETIN_NOT_OFFICE: Jess, the Indeed sessions' appointments) has a row of
   // their own here too, from that week on (Angad, 17 Dec 2026, on Appts Attended: "I can't see them updating. We've had more appointments
   // than what I can see there"). No incentive: admin = true, and never "active", so the row is only there in a week they have someone.
+  // Only since counts here, not until: off the bulletins from 21 Dec, Jess still has her row (Angad asked for the bulletins only)
   const shown = {};
   (CONFIG.BULLETIN_NOT_OFFICE || []).forEach(e => { if (!(e.since && we < weekEnding(e.since))) usersAll().filter(x => namedAs(x, e.name)).forEach(x => { shown[x.id] = true; }); });
   usersAll().forEach(b => {

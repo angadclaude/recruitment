@@ -2195,7 +2195,9 @@ const HYRRE_BOOKER_ID = 'hyrremegan';  // = HYRRE_BOOKER_ID in Code.gs
 function officeAppt(c) { return (!!c.office || c.booker_id === HYRRE_BOOKER_ID) && !bulletinNotOffice(c); }
 /** An admin whose appointments are on the bulletins all the same (Angad, 16 Dec 2026: the Indeed sessions' appointments are Jess's,
  *  "for the bulletin, for everywhere"), from the week the server says (BULLETIN_NOT_OFFICE in Code.gs). Only the bulletins. */
-function bulletinNotOffice(c) { return ((S.me && S.me.bulletinNotOffice) || []).some(e => e.id === c.booker_id && String(c.attended_date || '') >= e.since); }
+// …and until the day the server says, when there is one (Jess: off the bulletins again from Mon 21 Dec, Angad's "moving forward"). One line:
+// the main suite reads it from this file
+function bulletinNotOffice(c) { const d = String(c.attended_date || ''); return ((S.me && S.me.bulletinNotOffice) || []).some(e => e.id === c.booker_id && d >= e.since && (!e.until || d <= e.until)); }
 function bulletinNumbers(items, day, prevItems) {
   const we = weekEndingOf(day), week = [6, 5, 4, 3, 2].map(n => addDays(we, -n)), midDays = week.slice(0, 3);  // midweek = Mon, Tue, Wed
   const field = items.filter(c => !officeAppt(c)), off = items.filter(c => counted(c) && officeAppt(c));
