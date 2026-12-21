@@ -2285,7 +2285,7 @@ const STAFF_ACTIONS = {
   saveNotes: saveNotes, markInRoom: markInRoom, saveOutcome: saveOutcome,
   adminDecision: adminDecision, setPayExcluded: setPayExcluded, fixEligibility: fixEligibility, fixConviction: fixConviction, reassignBooker: reassignBooker,
   markSent: markSent, payReport: payReport, listUsers: listUsers, saveUser: saveUser, deleteUser: deleteUser,
-  alertsCheck: alertsCheck, testAlert: testAlert, sendSetupEmails: sendSetupEmails, adminCode: adminCode, alertState: alertState,
+  alertsCheck: alertsCheck, testAlert: testAlert, sendSetupEmails: sendSetupEmails, adminCode: adminCode, alertState: alertState, alertReach: alertReach,
   chaseOutcomes: chaseOutcomes, chaseList: chaseList, academyList: academyList, markDay1: markDay1, markConfirmed: markConfirmed,
   onboardStep: onboardStep, onboardPreview: onboardPreview, onboardSend: onboardSend, setBrand: setBrand,
   saveBooking: saveBooking, bookingAction: bookingAction, bookingList: bookingList, applicantAction: applicantAction,
@@ -2884,21 +2884,74 @@ function oneSignalUsers(ids, k) {
 // phone. It reports that (pushReport in the app) as a Log line, "alert_state · blocked · iPhone · app": the state, the kind of phone and
 // app or browser, nothing else. Alerts check shows the newest one next to each name.
 const ALERT_SAID = { old: 'the old icon', browser: 'opened in the browser, not the app', blocked: 'switched off on the phone', off: 'not turned on yet',
-  unsub: 'allowed but not connected', on: 'on', error: 'an error', offline: 'couldn\'t reach OneSignal' };
+  unsub: 'allowed but not connected', on: 'on', error: 'an error', offline: 'couldn\'t reach OneSignal',
+  elsewhere: 'on (this phone gets them through another icon)' };  // old icon / switched off / error, but OneSignal reaches this kind of phone (21 Dec)
 const ALERT_SAID_DAYS = 14;
 function alertState(req, u) {
   const st = String(req.state || ''), where = String(req.where || '');
   if (!Object.prototype.hasOwnProperty.call(ALERT_SAID, st) || !/^(iPhone|Android|computer) · (app|browser|old icon)$/.test(where)) throw new Error('Unknown alert state');
-  log(u, 'alert_state', '', st + ' · ' + where);
+  const why = st === 'error' ? alertWhy(req.why) : '';  // an error says what OneSignal said (21 Dec: Satpal's said only "error")
+  log(u, 'alert_state', '', st + ' · ' + where + (why ? ' · ' + why : ''));
   return { ok: true };
 }
-/** The last thing each person's phone said, by name: the newest alert_state line of the last ALERT_SAID_DAYS. */
+/** An error's words, safe for the Log: letters, numbers and a little punctuation, 80 characters, no email or long number or code in it. */
+function alertWhy(t) {
+  return String(t || '').replace(/\S+@\S+/g, '…').replace(/[0-9a-f]{8,}|\d{6,}/gi, '…').replace(/[^A-Za-z0-9 .,:;'()_\-…]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+/** The kind of device a OneSignal web push subscription is on, as the app names them. Its device_model is the browser's own platform name:
+ *  "iPhone" / "iPad", "Linux armv8l" on Android, "MacIntel" / "Win32" on a computer; '' when it doesn't say. */
+function subKind(s) {
+  const m = String(s.device_model || '') + ' ' + String(s.device_os || '');
+  if (/iphone|ipad|ipod|\bios\b/i.test(m)) return 'iPhone';
+  if (/android|armv|aarch64/i.test(m)) return 'Android';
+  if (/mac|win|linux|x86|cros/i.test(m)) return 'computer';
+  return '';
+}
+/** One person's working push subscriptions in OneSignal: [] for none (or no record), null when OneSignal can't be asked. */
+function oneSignalSubs(id, k) {
+  const get = scheme => UrlFetchApp.fetch('https://api.onesignal.com/apps/' + k.app + '/users/by/external_id/' + encodeURIComponent(id),
+    { method: 'get', muteHttpExceptions: true, headers: { Authorization: scheme + k.key } });
+  let r = get('Key ');
+  if (r.getResponseCode() === 401 || r.getResponseCode() === 403) r = get('Basic ');
+  const code = r.getResponseCode();
+  if (code === 404) return [];
+  if (code < 200 || code >= 300) return null;
+  let j = {};
+  try { j = JSON.parse(r.getContentText()); } catch (e) { return null; }
+  return (j.subscriptions || []).filter(x => /Push$/.test(String(x.type || '')) && (x.enabled === true || Number(x.notification_types) > 0));
+}
+/** Does OneSignal have a working subscription for this person on this kind of device? Asked by a phone that says "old icon", "switched
+ *  off" or "error" before it tells them to change anything (21 Dec 2026: three phones on an old icon were still getting alerts through it,
+ *  set up before the move, and the banner told them alerts couldn't reach it). reach: true / false, or null when it can't tell (no keys,
+ *  OneSignal not answering). Subscriptions that don't say what they're on count for any kind, as long as none of theirs says otherwise.
+ *  Only about the person asking, and kept for REACH_CACHE_S. */
+const REACH_CACHE_S = 600;
+function alertReach(req, u) {
+  const kind = ['iPhone', 'Android', 'computer'].indexOf(req.kind) >= 0 ? req.kind : '', k = pushKeys();
+  if (!kind || !k) return { reach: null };
+  const cache = CacheService.getScriptCache(), key = 'REACH_' + u.id + '_' + kind, hit = cache.get(key);
+  if (hit) { try { return JSON.parse(hit); } catch (e) { /* asked again */ } }
+  let subs;
+  try { subs = oneSignalSubs(u.id, k); } catch (e) { return { reach: null }; }
+  if (subs === null) return { reach: null };
+  const kinds = subs.map(subKind), out = { reach: kinds.indexOf(kind) >= 0 || (subs.length > 0 && kinds.every(x => !x)), phones: subs.length };
+  cache.put(key, JSON.stringify(out), REACH_CACHE_S);
+  return out;
+}
+/** What each person's phones said, by name, from the alert_state lines of the last ALERT_SAID_DAYS: the newest line for each kind of
+ *  device (iPhone, Android, computer), then the newest that's a problem if any is, else the newest. Someone with a working computer and a
+ *  switched-off phone shows the phone (21 Dec: the newest line alone showed whichever device was opened last). */
 function alertsSaid() {
-  const from = addDays(todayStr(), -ALERT_SAID_DAYS), out = {};
+  const from = addDays(todayStr(), -ALERT_SAID_DAYS), by = {}, out = {};
   readTable('Log').forEach(l => {
     if (l.action !== 'alert_state' || String(l.at).slice(0, 10) < from) return;
-    const m = /^([a-z]+) · (.+)$/.exec(String(l.detail));
-    if (m && Object.prototype.hasOwnProperty.call(ALERT_SAID, m[1])) out[l.user] = { state: m[1], says: ALERT_SAID[m[1]], where: m[2], at: l.at };  // later lines are newer
+    const p = String(l.detail).split(' · ');
+    if (p.length < 3 || !Object.prototype.hasOwnProperty.call(ALERT_SAID, p[0])) return;
+    (by[l.user] = by[l.user] || {})[p[1]] = { state: p[0], says: ALERT_SAID[p[0]], where: p[1] + ' · ' + p[2], why: p.slice(3).join(' · '), at: l.at };  // later lines are newer
+  });
+  Object.keys(by).forEach(n => {
+    const l = Object.keys(by[n]).map(k => by[n][k]).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    out[n] = l.filter(x => x.state !== 'on' && x.state !== 'elsewhere')[0] || l[0];
   });
   return out;
 }

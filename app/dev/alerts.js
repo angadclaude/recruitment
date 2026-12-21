@@ -9,6 +9,9 @@
 //   3. notifications really refused for the Home Screen app.
 // Here: five phones, one in each situation (and one not turned on yet, one on Android). Each gets its own banner and its own steps,
 // reports where it stands once, and Team → Alerts check shows what each phone said.
+// 21 Dec 2026 ("do whatever we need to"): three phones on an old icon were still getting alerts through it (set up before the move), so a
+// phone that says old icon, switched off or error asks the server first whether OneSignal reaches that kind of phone anyway, and says
+// nothing if it does; OneSignal that won't start is tried once more before it's an error, and an error goes to the office with its words.
 // Usage: node app/build.js && node app/dev/alerts.js <screenshot-dir>   (JL_BACKEND=pg: on the Supabase back end)
 'use strict';
 const { chromium } = require('playwright');
@@ -50,7 +53,9 @@ const shot = async (page, name) => { await page.waitForTimeout(300); return page
 // whether this app is connected is window.__opted
 const FAKE_SDK = `(function () {
   var OS = {
-    init: function () { return Promise.resolve(); }, login: function () { return Promise.resolve(); }, logout: function () { return Promise.resolve(); },
+    init: function () { window.__inits++; return Promise.resolve(); },
+    login: function () { window.__logins++; if (window.__loginFails > 0) { window.__loginFails--; return Promise.reject(new Error('Login failed: 409 conflict for 0123456789abcdef0123 (subscription)')); } return Promise.resolve(); },
+    logout: function () { return Promise.resolve(); },
     Notifications: { get permission() { return window.__perm === 'granted'; }, addEventListener: function () {},
       requestPermission: function () { window.__asked++; if (window.__grant && window.__perm === 'default') window.__perm = 'granted'; return Promise.resolve(); } },
     User: { PushSubscription: { get optedIn() { return !!window.__opted; }, optIn: function () { window.__optIns++; window.__opted = true; return Promise.resolve(); } } }
@@ -67,12 +72,17 @@ const FAKE_SDK = `(function () {
   await post('/dev/props', { ONESIGNAL_APP_ID: 'test-app', ONESIGNAL_API_KEY: 'test-key' });
   // Signed in as the app's first admin, whoever the server's settings say that is: the address is asked for, never written here
   const admin = await loginApi(await ev('usersAll().filter(u => isAdmin(u) && truthy(u.active))[0].email'));
-  const PEOPLE = [['Ivy Icon', 'ivy'], ['Bea Browser', 'bea'], ['Sal Settings', 'sal'], ['Tia Turnon', 'tia'], ['Andy Android', 'andy']];
+  const PEOPLE = [['Ivy Icon', 'ivy'], ['Bea Browser', 'bea'], ['Sal Settings', 'sal'], ['Tia Turnon', 'tia'], ['Andy Android', 'andy'], ['Rae Reached', 'rae'], ['Ron Retry', 'ron'], ['Eve Error', 'eve']];
   const tok = {};
   for (const [name, key] of PEOPLE) {
     await api(admin, 'saveUser', { user: { name, email: key + '@example.com', company: 'JUSS', roles: ['booker'], active: true } });
     tok[key] = await loginApi(key + '@example.com');
   }
+  // What OneSignal has for each of them (the fake on the server): nothing working for most; Andy's computer only; Rae an iPhone (the old
+  // icon she set up before the move)
+  const uid = {}; (await api(admin, 'listUsers')).users.forEach(u => { uid[u.name] = u.id; });
+  await ev('globalThis.__pushOff = ' + JSON.stringify(['Ivy Icon', 'Bea Browser', 'Sal Settings', 'Tia Turnon', 'Ron Retry', 'Eve Error'].map(n => uid[n])) +
+    '; globalThis.__pushSubs = ' + JSON.stringify({ [uid['Andy Android']]: [{ type: 'ChromePush', enabled: true, notification_types: 1, device_model: 'Win32' }] }));
   const said = async name => JSON.parse(await ev("JSON.stringify(readTable('Log').filter(l => l.action === 'alert_state' && l.user === " + JSON.stringify(name) + ").map(l => l.detail))"));
 
   const browser = await chromium.launch();
@@ -84,10 +94,11 @@ const FAKE_SDK = `(function () {
     await ctx.route('https://cdn.onesignal.com/**', r => r.fulfill({ contentType: 'text/javascript', body: FAKE_SDK }));
     await ctx.addInitScript(P => {
       window.__perm = P.perm; window.__opted = false; window.__asked = 0; window.__optIns = 0; window.__grant = !!P.grant;
+      window.__inits = 0; window.__logins = 0; window.__loginFails = P.loginFails || 0;
       Object.defineProperty(window, 'Notification', { configurable: true, value: { get permission() { return window.__perm; } } });
       if (P.standalone) Object.defineProperty(Navigator.prototype, 'standalone', { configurable: true, get: () => true });
       try { if (P.tok && !localStorage.getItem('lr_tok')) localStorage.setItem('lr_tok', JSON.stringify(P.tok)); } catch (e) {}
-    }, { perm: o.perm, grant: o.grant, standalone: o.standalone, tok: o.tok || '' });
+    }, { perm: o.perm, grant: o.grant, standalone: o.standalone, tok: o.tok || '', loginFails: o.loginFails || 0 });
     const p = await ctx.newPage();
     await p.goto(o.url || APP + 'index.html'); await p.waitForSelector('.tabbar button');
     return p;
@@ -161,12 +172,12 @@ const FAKE_SDK = `(function () {
   const ivy = await phone({ ua: IPHONE, standalone: false, perm: 'denied', url: APP + 'index.html' + carry });
   await ivy.waitForSelector('#bars .pushbar');
   b = await bar(ivy);
-  ok(!/#/.test(ivy.url()) && b.pc === 'old' && /^🔁 This is the old app icon\. Alerts can't reach it, whatever your phone's settings say\. Swap it for the new one\./.test(b.text) && b.how && !b.x,
-    'forwarded from the old icon, still logged in: "' + b.text + '" (no ✕: it stays until the icon is swapped)');
+  ok(!/#/.test(ivy.url()) && b.pc === 'old' && /^🔁 This is the old app icon, and alerts aren't reaching this phone\. Swap it for the new one\./.test(b.text) && b.how && !b.x,
+    'forwarded from the old icon, still logged in, and OneSignal has nothing working for her: "' + b.text + '" (no ✕: it stays until the icon is swapped)');
   await ivy.click('#pushhow'); await ivy.waitForSelector('.phsheet');
   sheet = (await ivy.innerText('.phsheet')).replace(/\s+/g, ' ');
   const order = ['Copy the app\'s link above', 'Remove App → Delete from Home Screen', 'Open Safari, paste the link', 'Add to Home Screen', 'tap 🔔 Turn on → Allow'].map(x => sheet.indexOf(x));
-  ok(await ivy.getAttribute('.phsheet', 'data-pc') === 'old' && /Swap the old icon/.test(sheet) && /The app moved to a new address in October\./.test(sheet) && /Switching notifications on in Settings can't fix that\./.test(sheet) &&
+  ok(await ivy.getAttribute('.phsheet', 'data-pc') === 'old' && /Swap the old icon/.test(sheet) && /The app moved to a new address in October\./.test(sheet) && /switching notifications on in Settings can't change that\. An icon added from the new address fixes it\./.test(sheet) &&
     order.every((x, i) => x >= 0 && (!i || x > order[i - 1])), 'How: why, then in order: copy the link, delete the old icon, Safari, Add to Home Screen, Turn on');
   await shot(ivy, 'a3-old-icon');
   await ivy.click('#phdone');
@@ -182,18 +193,58 @@ const FAKE_SDK = `(function () {
   await andy.click('#pushhow'); await andy.waitForSelector('.phsheet');
   sheet = (await andy.innerText('.phsheet')).replace(/\s+/g, ' ');
   ok(b.pc === 'blocked' && /Alerts are switched off for this app on your phone\./.test(b.text) && /press and hold the app's icon → App info → Notifications/.test(sheet) &&
-    /tap the 🔒 or ⓘ next to the address/.test(sheet) && !/iPhone|Safari/.test(sheet), 'Android: "…on your phone", and Android\'s own steps (App info, or the 🔒 by the address)');
+    /tap the 🔒 or ⓘ next to the address/.test(sheet) && !/iPhone|Safari/.test(sheet),
+    'Android: "…on your phone", and Android\'s own steps (App info, or the 🔒 by the address); his computer gets alerts, his phone doesn\'t, so he\'s still told');
   await andy.click('#phdone');
   await andy.waitForTimeout(REPORT);
   ok(JSON.stringify(await said('Andy Android')) === '["blocked · Android · browser"]', 'reported: "blocked · Android · browser"');
 
+  console.log('an iPhone on the old icon that still gets alerts');
+  const carryR = '#lr_move=' + encodeURIComponent(JSON.stringify({ lr_tok: JSON.stringify(tok.rae), lr_app: '1' }));
+  const rae = await phone({ ua: IPHONE, standalone: false, perm: 'denied', url: APP + 'index.html' + carryR });
+  await rae.waitForTimeout(REPORT);
+  const raeBar = await bar(rae), raeMenu = await menuLine(rae);
+  ok(raeBar === null && raeMenu === 'Alerts: on ✅' && !(await rae.$('#mPushHow')),
+    'an old icon whose alerts still arrive (OneSignal has a working iPhone subscription for her, set up before the move): no banner, nothing to fix, her menu says "' + raeMenu + '"');
+  ok(JSON.stringify(await said('Rae Reached')) === '["elsewhere · iPhone · old icon"]', 'reported as fine: "elsewhere · iPhone · old icon"');
+  const reach = [await api(tok.rae, 'alertReach', { kind: 'iPhone' }), await api(tok.rae, 'alertReach', { kind: 'Android' }), await api(tok.andy, 'alertReach', { kind: 'Android' }),
+    await api(tok.andy, 'alertReach', { kind: 'computer' }), await api(tok.ivy, 'alertReach', { kind: 'iPhone' }), await api(tok.ivy, 'alertReach', { kind: 'a phone' })];
+  ok(JSON.stringify(reach.map(r => r.reach)) === '[true,false,false,true,false,null]' && !!(await refused('', 'alertReach', { kind: 'iPhone' })),
+    'the server goes by the kind of device: Rae\'s iPhone yes, an Android of hers no; Andy\'s Android no, his computer yes; Ivy nothing; a kind it doesn\'t know: can\'t tell; nobody logged in: refused');
+
+  console.log('alerts that won\'t connect: once (tried again), twice (an error, with its words)');
+  const ron = await phone({ ua: IPHONE, standalone: true, perm: 'granted', tok: tok.ron, loginFails: 1 });
+  await ron.waitForTimeout(4000 + REPORT + 500);
+  const ronMenu = await menuLine(ron);
+  ok(await ron.evaluate(() => window.__inits === 1 && window.__logins === 2) && ronMenu === 'Alerts: on ✅' && (await bar(ron)) === null &&
+    JSON.stringify(await said('Ron Retry')) === '["on · iPhone · app"]',
+    'fails once: tried again a few seconds later (set up once, logged in twice), on, and no error is ever shown or reported');
+  const eve = await phone({ ua: IPHONE, standalone: true, perm: 'granted', tok: tok.eve, loginFails: 2 });
+  await eve.waitForSelector('#bars .pushbar[data-pc=error]', { timeout: 15000 });
+  b = await bar(eve);
+  ok(/^⚠️ Alerts couldn't connect on this phone\. Close the app fully \(swipe it away\) and open it again\./.test(b.text) && b.how && await eve.evaluate(() => window.__logins === 2 && window.__inits === 1),
+    'fails twice: "' + b.text + '"');
+  await eve.click('#pushhow'); await eve.waitForSelector('.phsheet');
+  sheet = (await eve.innerText('.phsheet')).replace(/\s+/g, ' ');
+  ok(await eve.getAttribute('.phsheet', 'data-pc') === 'error' && /This phone said: Login failed: 409 conflict for 0123456789abcdef0123 \(subscription\)/.test(sheet) &&
+    /Close the app fully \(swipe it away\) and open it again from the icon\./.test(sheet) && /send the office a screenshot/.test(sheet) && /Delete from Home Screen/.test(sheet),
+    'How: what the phone said, close and reopen, send a screenshot of the Alerts line, else delete the icon and add it again');
+  await shot(eve, 'a5-error');
+  await eve.click('#phdone');
+  await eve.waitForTimeout(REPORT);
+  const eveSaid = await said('Eve Error');
+  ok(JSON.stringify(eveSaid) === '["error · iPhone · app · Login failed: 409 conflict for … (subscription)"]', 'reported with the error\'s words, the long code taken out: "' + eveSaid[0] + '"');
+
   console.log('the office');
+  await api(tok.andy, 'alertState', { state: 'on', where: 'computer · browser' });  // his computer, after his phone
   const junk = [await refused(tok.bea, 'alertState', { state: '<b>x</b>', where: 'iPhone · app' }), await refused(tok.bea, 'alertState', { state: 'on', where: 'my phone number is…' }), await refused('', 'alertState', { state: 'on', where: 'iPhone · app' })];
   ok(junk[0] === 'Unknown alert state' && junk[1] === 'Unknown alert state' && !!junk[2] && (await said('Bea Browser')).length === 1,
     'only the known states and kinds of phone are taken, and only from someone logged in: anything else is refused and nothing is written');
   const chk = await api(admin, 'alertsCheck'), who = n => chk.people.find(p => p.name === n);
   ok(who('Ivy Icon').said.state === 'old' && who('Ivy Icon').said.says === 'the old icon' && who('Bea Browser').said.state === 'browser' && who('Andy Android').said.state === 'blocked' &&
-    who('Tia Turnon').said.state === 'on' && await refused(tok.bea, 'alertsCheck') === 'Admin only', 'Alerts check (admins only) is sent the last thing each person\'s phone said');
+    who('Tia Turnon').said.state === 'on' && who('Rae Reached').said.state === 'elsewhere' && who('Eve Error').said.why === 'Login failed: 409 conflict for … (subscription)' &&
+    await refused(tok.bea, 'alertsCheck') === 'Admin only',
+    'Alerts check (admins only) is sent what each person\'s phones said: Andy\'s switched-off phone, though his computer spoke last; Rae fine; Eve\'s error with its words');
   const ap = await phone({ ua: IPHONE, standalone: true, perm: 'granted', tok: admin });
   await ap.click('#abMe'); await ap.waitForSelector('#mTeam'); await ap.click('#mTeam'); await ap.waitForSelector('#alertsck'); await ap.click('#alertsck');
   await ap.waitForSelector('.asaid');
@@ -201,8 +252,9 @@ const FAKE_SDK = `(function () {
   const top = (await ap.innerText('.achk')).replace(/\s+/g, ' ');
   ok(rows.some(r => /^old: 📱 Their phone says: the old icon \(iPhone · old icon, .+\)\. They delete the icon and add the app again from Safari/.test(r)) &&
     rows.some(r => /^browser: 📱 Their phone says: opened in the browser, not the app .+ They open the app from their Home Screen icon, not from a link\./.test(r)) &&
-    rows.some(r => /^blocked: 📱 Their phone says: switched off on the phone \(Android · browser, .+ They switch notifications back on/.test(r)) && !rows.some(r => /^on:/.test(r)) &&
-    /📱 What their phones say: /.test(top) && ['1 the old icon', '1 opened in the browser, not the app', '1 switched off on the phone'].every(x => top.indexOf(x) > 0),
+    rows.some(r => /^blocked: 📱 Their phone says: switched off on the phone \(Android · browser, .+ They switch notifications back on/.test(r)) && !rows.some(r => /^(on|elsewhere):/.test(r)) &&
+    rows.some(r => /^error: 📱 Their phone says: an error \(iPhone · app, .+\): Login failed: 409 conflict for … \(subscription\)\. They close the app fully/.test(r)) &&
+    /📱 What their phones say: /.test(top) && ['1 the old icon', '1 opened in the browser, not the app', '1 switched off on the phone', '1 an error'].every(x => top.indexOf(x) > 0),
     'on the Alerts check screen: next to each name, what their phone says and what they do about it; at the top, "📱 What their phones say: …"');
   await shot(ap, 'a4-alerts-check');
 

@@ -115,14 +115,14 @@ function load(opts) {
       },
     },
     // Fake OneSignal: users listed in globalThis.__pushOff have no phone subscribed (200 with an empty id, like the real API).
-    // Looking a user up (GET …/users/by/external_id/<id>): __pushNever → 404 (no record), __pushOff → no subscription, else one iPhone.
+    // Looking a user up (GET …/users/by/external_id/<id>): __pushNever → 404 (no record), __pushOff → no subscription, __pushSubs[id] → those, else one iPhone.
     UrlFetchApp: {
       fetch: (url, o) => {
         const look = /\/users\/by\/external_id\/([^/?]+)$/.exec(url);
         if (look) {
           const id = decodeURIComponent(look[1]);
           if ((ctx.__pushNever || []).includes(id)) return { getResponseCode: () => 404, getContentText: () => '{"errors":["not found"]}' };
-          const subs = (ctx.__pushOff || []).includes(id) ? [{ type: 'SafariPush', enabled: false, notification_types: -2 }] : [{ type: 'SafariPush', enabled: true, notification_types: 1, device_model: 'iPhone' }];
+          const subs = (ctx.__pushSubs || {})[id] || ((ctx.__pushOff || []).includes(id) ? [{ type: 'SafariPush', enabled: false, notification_types: -2 }] : [{ type: 'SafariPush', enabled: true, notification_types: 1, device_model: 'iPhone' }]);
           return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ properties: { last_active: 1760000000 }, subscriptions: subs }) };
         }
         const body = JSON.parse(o.payload);
