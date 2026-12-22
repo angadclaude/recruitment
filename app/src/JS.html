@@ -1277,7 +1277,7 @@ function tick() {
   const d1Live = S.view === 'academy' && !!S.academy && S.academy.items.some(c => c.academy_date === S.me.today);
   const live = (S.view === 'book' || (S.view === 'today' && S.day === S.me.today) || d1Live) && hr >= 7 && hr < 17;
   if (Date.now() - S.lastPoll >= (live ? 10000 : POLL_MS)) { S.lastPoll = Date.now(); refreshQuiet(); }
-  if (outbox().length) flush();
+  if (outbox().length) { flush(); if (stuckOp() && !document.querySelector('[data-pc="unsent"]')) refreshBars(); }  // a minute unsent: the bar says so
   if (S.swReg && Date.now() - (S.swCheck || 0) > 15 * 60000) { S.swCheck = Date.now(); S.swReg.update().catch(() => {}); }
 }
 function refreshQuiet() {
@@ -1484,7 +1484,7 @@ function toggleMenu() {
   const ma = document.getElementById('mAvail'); if (ma) ma.onclick = () => { m.hidden = true; nav('avail', {}, true); };
   document.getElementById('mLogout').onclick = () => {
     if (outbox().length && !navigator.onLine) { toast('Wait for signal first: you have changes that haven\'t synced'); return; }
-    store.del('outbox'); store.del('tok'); store.del('cache'); S.token = ''; S.me = null; S.data = {}; S.users = null; S.chase = null; S.chaseN = 0; S.chaseCarry = 0; S.academy = null; S.d1Old = null; S.d1Pick = null; S.bookings = null; S.applicants = null; S.booted = false; S.tab = '';
+    store.del('outbox'); OUTBOX_MEM = null; store.del('tok'); store.del('cache'); S.token = ''; S.me = null; S.data = {}; S.users = null; S.chase = null; S.chaseN = 0; S.chaseCarry = 0; S.academy = null; S.d1Old = null; S.d1Pick = null; S.bookings = null; S.applicants = null; S.booted = false; S.tab = '';
     if (PUSH.os) PUSH.os.logout().catch(() => {});
     startStaff();
   };
@@ -1506,6 +1506,10 @@ function refreshBars() {
   const asking = PUSH_RECHECK.indexOf(raw) >= 0 && !PUSH.reachAt;
   if (pend && !navigator.onLine) {
     html = '<div class="pushbar"><div>📶 <b>No signal.</b> ' + pend + ' change' + (pend > 1 ? 's' : '') + ' saved on your phone. They\'ll sync automatically.</div></div>';
+  } else if (stuckOp()) {
+    // Signal, and still not sent after a minute (22 Dec): never a silent "saved ✓" again
+    html = '<div class="pushbar" data-pc="unsent"><div>⏳ <b>' + pend + ' change' + (pend > 1 ? 's' : '') + ' not sent yet.</b> ' +
+      (FLUSH_ERR ? h(FLUSH_ERR.replace(/[.!?]?\s*$/, '.')) + ' ' : '') + 'They\'re kept on this phone until they go.</div><button class="btn sm" id="sendnow">Send now</button></div>';
   } else if (pc === 'old' && !asking) {
     // An icon added at the app's old address (before 18 Oct), opening the app inside a Safari frame. Only when OneSignal has no working
     // subscription for this person on this kind of phone (21 Dec: three phones on an old icon were still getting alerts through it, set
@@ -1529,7 +1533,16 @@ function refreshBars() {
   const ins = document.getElementById('barInstall'); if (ins) ins.onclick = () => { INSTALL_EVT.prompt(); INSTALL_EVT = null; refreshBars(); };
   const pb = document.getElementById('pushon'); if (pb) pb.onclick = pushOn;
   const hw = document.getElementById('pushhow'); if (hw) hw.onclick = () => pushHow(pc);
-  pushReport();
+  const sn = document.getElementById('sendnow'); if (sn) sn.onclick = () => { FLUSH_AT = 0; FLUSHING = false; toast('Sending…'); flush(); };
+  pushReport(); stuckReport();
+}
+/** The office hears once per change that a phone's changes aren't going (the Log: outbox_stuck), so the next "it's not changing"
+ *  has an answer. Straight to the server, never through the queue it's about. */
+var STUCK_TOLD = {};
+function stuckReport() {
+  const op = stuckOp(); if (!op || STUCK_TOLD[op.t] || !S.token) return;
+  STUCK_TOLD[op.t] = 1;
+  call('outboxStuck', { n: outbox().length, act: op.action, mins: Math.round((Date.now() - op.t) / 60000), why: FLUSH_ERR, store: OUTBOX_MEM ? 'memory' : 'phone' }).catch(() => {});
 }
 /** 🔔 Turn on: the phone's own question, then connect it (allowed but not connected happens after a re-install). */
 function pushOn() {
@@ -5775,9 +5788,24 @@ function normName(s) { return String(s || '').toLowerCase().replace(/[^a-z ]/g, 
 function saved(nc, msg) { upsert(nc); toast(msg); if (S.view === 'cand' && S.params.id === nc.id) renderCandidate(nc, true); }
 
 // ───── Instant saves: change shows straight away, syncs in the background, retries when signal returns ─────
+// Never lost without a word (22 Dec 2026: Angad's outcome changes all day never reached the server, with "Outcome saved ✓" on screen
+// and nothing to say they hadn't gone). The queue lives in memory too whenever the phone's storage refuses it (full: store.set fails
+// silently, so the change went nowhere); a send that never answers is given up on after FLUSH_STUCK_MS and tried again; anything
+// still not sent after STUCK_MS with signal shows a bar with "Send now", and the phone tells the office once (outboxStuck).
 let FLUSHING = false;
-function outbox() { return store.get('outbox') || []; }
-function setOutbox(q) { store.set('outbox', q); showPending(); }
+var FLUSH_AT = 0, FLUSH_ERR = '', OUTBOX_MEM = null, FLUSH_STUCK_MS = 60000, STUCK_MS = 60000;  // var: the top bar reads them from the first paint
+function outbox() { return OUTBOX_MEM ? OUTBOX_MEM.slice() : (store.get('outbox') || []); }
+function setOutbox(q) {
+  const put = () => { localStorage.setItem('lr_outbox', JSON.stringify(q)); OUTBOX_MEM = null; };
+  try { put(); } catch (e) {
+    try { localStorage.removeItem('lr_cache'); put(); } catch (e2) { OUTBOX_MEM = q.slice(); }  // the cache only opens the app faster: make room, else keep it in memory
+  }
+  showPending();
+}
+/** One change off the queue: this one, wherever it now sits (a send given up on can still answer later). */
+function dropOp(op) { const q = outbox(), i = q.findIndex(o => o.t === op.t && o.action === op.action && o.id === op.id); if (i >= 0) { q.splice(i, 1); setOutbox(q); } }
+/** The oldest change still waiting, if it's waited STUCK_MS with signal: the bar and the report go by it. */
+function stuckOp() { const op = outbox()[0]; return op && navigator.onLine && Date.now() - op.t > STUCK_MS ? op : null; }
 function pendingIds() { return outbox().map(o => o.id); }
 function whenNotTyping(fn) {
   const later = () => setTimeout(() => { if (!isTyping()) { document.removeEventListener('focusout', later); fn(); } }, 50);
@@ -5806,12 +5834,15 @@ function queueSave(action, payload, local, msg) {
   flush();
 }
 function flush() {
+  if (FLUSHING && Date.now() - FLUSH_AT > FLUSH_STUCK_MS) FLUSHING = false;  // a send that never answered: try again (its late answer only takes its own change off)
   if (FLUSHING || !S.token) return;
   const op = outbox()[0]; if (!op) return;
-  FLUSHING = true;
+  FLUSHING = true; FLUSH_AT = Date.now();
+  const at = FLUSH_AT, mine = () => FLUSHING && FLUSH_AT === at;
   call(op.action, op.payload).then(nc => {
-    setOutbox(outbox().slice(1));
-    FLUSHING = false;
+    dropOp(op);
+    if (!mine()) return;  // given up on and sent again meanwhile: that send carries on
+    FLUSHING = false; FLUSH_ERR = '';
     if (pendingIds().indexOf(nc.id) < 0) {
       upsert(nc);
       const show = () => {
@@ -5822,9 +5853,10 @@ function flush() {
     }
     flush();
   }, err => {
-    FLUSHING = false;
+    if (!mine()) return;
+    FLUSHING = false; FLUSH_ERR = String(err.message || '');
     if (err.retry || /connection|network|fetch/i.test(err.message)) { showPending(); return; }  // no signal or Google busy: keep it, retry on the next tick
-    setOutbox(outbox().slice(1));
+    dropOp(op);
     toast('Not saved: ' + err.message);
     call('getCandidate', { id: op.id }).then(nc => { upsert(nc); if (S.view === 'cand' && S.params.id === nc.id) renderCandidate(nc, true); }).catch(() => {});
     flush();
@@ -6318,6 +6350,10 @@ function renderCandidate(c, quiet) {
           : '⛔ They declared an unspent conviction: the client won\'t badge them. <b>Approve</b> and they can be booked onto Day 1 as normal; <b>Decline</b> marks them Not suitable, so nobody books them.') +
         (c.admin_check ? ' Tapped Yes by mistake? Correct the answer below.' : '') + '</p><input type="text" id="anote" placeholder="' + (c.q13_unspent === 'Yes' ? 'Note (optional · only admins see it)' : 'Note (optional)') + '">' +
         '<div class="row" style="margin-top:8px"><button class="btn green grow" id="approve">Approve</button><button class="btn red grow" id="reject">' + (c.admin_status === 'pending' ? 'Reject' : 'Decline') + '</button></div><hr>';
+    } else if (c.admin_status === 'rejected' && c.outcome === 'Not suitable') {
+      // A Decline tapped by mistake (Angad, 22 Dec): one tap puts it back as it was, and the decision is needed again
+      adm += '<p><b>Declined by ' + h(c.admin_by) + '</b>' + (c.admin_at ? ' · ' + fmtTs(c.admin_at) : '') + ', so they\'re Not suitable. Tapped Decline by mistake?</p>' +
+        '<button class="btn ghost block" id="undodec">↩️ Undo the decline</button><hr>';
     }
     const byAdmin = (S.users || []).some(u => u.id === c.booker_id && u.roles.indexOf('admin') >= 0);
     adm += '<p><b>Recruitment incentive:</b> ' + (byAdmin ? '<span class="muted">Booked by ' + h(c.booker_name) + ' (admin), so no incentive</span>'
@@ -6404,8 +6440,10 @@ function renderCandidate(c, quiet) {
   // "📱 Text" / "✉️ Email" under the LINK / JUSS buttons: send this way instead
   document.querySelectorAll('#wacard [data-chan]').forEach(b => { b.onclick = () => { (S.chan = S.chan || {})[c.id] = b.dataset.chan; renderCandidate(findCand(c.id) || c, true); }; });
   if (isAdmin()) {
-    const dec = d => () => call('adminDecision', { id: c.id, decision: d, note: (document.getElementById('anote') || {}).value || '' }).then(nc => saved(nc, 'Decision saved ✓')).catch(x => toast(x.message));
+    const dec = d => () => call('adminDecision', { id: c.id, decision: d, note: (document.getElementById('anote') || {}).value || '' }).then(nc => saved(nc, d === 'rejected' ? 'Declined: ' + nc.first_name + ' is Not suitable · a mistake? ↩️ Undo it under Admin' : 'Decision saved ✓')).catch(x => toast(x.message));
     const ap = document.getElementById('approve'); if (ap) { ap.onclick = dec('approved'); document.getElementById('reject').onclick = dec('rejected'); }
+    const ud = document.getElementById('undodec');
+    if (ud) ud.onclick = () => { ud.disabled = true; call('adminUndo', { id: c.id }).then(nc => saved(nc, 'Decline undone ✓ ' + (nc.admin_status === 'pending' ? 'Their booking waits for an admin again' : 'Approve or Decline again'))).catch(x => { ud.disabled = false; toast(x.message); }); };
     const ex = document.getElementById('excl');
     if (ex) ex.onclick = () => {
       const r = document.getElementById('exr').value.trim();

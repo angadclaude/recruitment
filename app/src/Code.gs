@@ -1454,6 +1454,37 @@ function adminDecision(req, u) {
   return shape(c, u);
 }
 
+/** A Decline tapped by mistake (Angad, 22 Dec 2026: "I've changed someone by mistake… It's not changing on the app"): back to exactly
+ *  how it was before it, while nothing has been logged since: the decision is needed again (an unspent conviction, a RED, a repeat), and
+ *  a booking it rejected is waiting again. The decline's line comes off the call log, so it never counts as their first outcome. */
+function adminUndo(req, u) {
+  if (!isAdmin(u)) throw new Error('Admin only');
+  return withLock(() => {
+    const c = getC(req.id);
+    let l = []; try { l = JSON.parse(c.outcome_log || '[]'); } catch (x) { l = []; }
+    if (!Array.isArray(l)) l = [];
+    const last = l[l.length - 1] || {};
+    const isDecline = last.o === 'Not suitable' && last.at === c.admin_at && /^(Declined by admin|Academy booking rejected)/.test(last.n || '');
+    if (c.admin_status !== 'rejected' || c.outcome !== 'Not suitable' || !isDecline)
+      throw new Error('Something has been logged since the decline, so it can\'t be undone here. Update the outcome instead.');
+    const was = l[l.length - 2];  // the response before the decline, if there was one
+    l.pop();
+    c.outcome_log = l.length ? JSON.stringify(l) : '';
+    if (was) {
+      c.outcome = was.o || ''; c.academy_date = was.d || '';
+      c.callback_at = wantsCallback(c.outcome) ? was.cb || '' : '';
+    } else {
+      c.outcome = ''; c.academy_date = ''; c.callback_at = '';
+      if (c.outcome_at === c.admin_at) { c.outcome_at = ''; c.outcome_by = ''; c.outcome_late = ''; }  // the decline was their only outcome
+    }
+    c.admin_status = c.outcome === 'Academy booked' ? 'pending' : '';  // a booking it rejected waits again; otherwise the decision is needed again
+    c.admin_by = ''; c.admin_at = ''; c.admin_note = '';
+    writeRow('Candidates', c);
+    log(u, 'admin_undone', c.id, 'decline undone' + (c.outcome ? ' → ' + c.outcome : ''));
+    return shape(c, u);
+  });
+}
+
 function setPayExcluded(req, u) {
   if (!isAdmin(u)) throw new Error('Admin only');
   return withLock(() => {
@@ -2283,9 +2314,9 @@ const PUBLIC_ACTIONS = {
 const STAFF_ACTIONS = {
   me: me, bundle: bundle, listDay: listDay, listWeek: listWeek, search: search, getCandidate: getCandidate,
   saveNotes: saveNotes, markInRoom: markInRoom, saveOutcome: saveOutcome,
-  adminDecision: adminDecision, setPayExcluded: setPayExcluded, fixEligibility: fixEligibility, fixConviction: fixConviction, reassignBooker: reassignBooker,
+  adminDecision: adminDecision, adminUndo: adminUndo, setPayExcluded: setPayExcluded, fixEligibility: fixEligibility, fixConviction: fixConviction, reassignBooker: reassignBooker,
   markSent: markSent, payReport: payReport, listUsers: listUsers, saveUser: saveUser, deleteUser: deleteUser,
-  alertsCheck: alertsCheck, testAlert: testAlert, sendSetupEmails: sendSetupEmails, adminCode: adminCode, alertState: alertState, alertReach: alertReach,
+  alertsCheck: alertsCheck, testAlert: testAlert, sendSetupEmails: sendSetupEmails, adminCode: adminCode, alertState: alertState, alertReach: alertReach, outboxStuck: outboxStuck,
   chaseOutcomes: chaseOutcomes, chaseList: chaseList, academyList: academyList, markDay1: markDay1, markConfirmed: markConfirmed,
   onboardStep: onboardStep, onboardPreview: onboardPreview, onboardSend: onboardSend, setBrand: setBrand,
   saveBooking: saveBooking, bookingAction: bookingAction, bookingList: bookingList, applicantAction: applicantAction,
@@ -2892,6 +2923,16 @@ function alertState(req, u) {
   if (!Object.prototype.hasOwnProperty.call(ALERT_SAID, st) || !/^(iPhone|Android|computer) · (app|browser|old icon)$/.test(where)) throw new Error('Unknown alert state');
   const why = st === 'error' ? alertWhy(req.why) : '';  // an error says what OneSignal said (21 Dec: Satpal's said only "error")
   log(u, 'alert_state', '', st + ' · ' + where + (why ? ' · ' + why : ''));
+  return { ok: true };
+}
+/** A phone whose changes haven't reached us for a minute or more with signal (22 Dec 2026: Angad's outcome changes never arrived, and
+ *  nothing anywhere said so). Once per change, from the phone: how many are waiting, what the oldest is, for how long, what it was last
+ *  told, and whether the phone's storage was full. Never the change itself. */
+function outboxStuck(req, u) {
+  const act = String(req.act || ''), n = Math.max(1, Math.min(999, Math.floor(Number(req.n) || 1))), mins = Math.max(0, Math.min(99999, Math.floor(Number(req.mins) || 0)));
+  if (!/^[A-Za-z]{2,30}$/.test(act)) throw new Error('Unknown change');
+  const why = alertWhy(req.why), full = req.store === 'memory';
+  log(u, 'outbox_stuck', '', n + ' waiting · ' + act + ' · ' + mins + ' min' + (why ? ' · ' + why : '') + (full ? ' · phone storage full' : ''));
   return { ok: true };
 }
 /** An error's words, safe for the Log: letters, numbers and a little punctuation, 80 characters, no email or long number or code in it. */
