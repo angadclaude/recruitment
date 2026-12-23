@@ -67,7 +67,7 @@ const until = async (fn, ms) => { const end = Date.now() + (ms || 10000); for (;
   r = await call(admin, 'adminUndo', { id: amy });
   ok(!r.ok && /logged since the decline/.test(r.error), 'nothing to undo any more: refused ("' + r.error + '")');
   await setTime('2026-12-22T14:00:00+00:00');
-  c = await api(admin, 'saveOutcome', { id: amy, outcome: 'Academy booked', academy_date: '2026-12-29', outcome_notes: '' });
+  c = await api(admin, 'saveOutcome', { id: amy, outcome: 'Academy booked', academy_date: '2027-01-04', outcome_notes: '' });
   r = await row(amy);
   ok(c.outcome === 'Academy booked' && c.admin_status === 'approved' && JSON.parse(r.outcome_log).length === 1 && JSON.parse(r.outcome_log)[0].at === '2026-12-22 14:00',
     'then booked by an admin: approved, and the call log starts with that call (the decline never counts as their first outcome)');
@@ -75,15 +75,15 @@ const until = async (fn, ms) => { const end = Date.now() + (ms || 10000); for (;
   console.log('a booking the Decline rejected waits for an admin again');
   await setTime('2026-12-22T10:30:00+00:00');
   const bea = await come('Bea', nina);
-  c = await api(ninaTok, 'saveOutcome', { id: bea, outcome: 'Academy booked', academy_date: '2026-12-29', outcome_notes: 'keen' });
+  c = await api(ninaTok, 'saveOutcome', { id: bea, outcome: 'Academy booked', academy_date: '2027-01-04', outcome_notes: 'keen' });
   ok(c.admin_status === 'pending', 'their booker books Day 1: it waits for an admin');
   await setTime('2026-12-22T11:00:00+00:00');
   c = await api(admin, 'adminDecision', { id: bea, decision: 'rejected', note: '' });
   ok(c.outcome === 'Not suitable' && c.academy_date === '', 'Reject: Not suitable, Day 1 date gone');
   c = await api(admin, 'adminUndo', { id: bea });
   r = await row(bea);
-  ok(c.outcome === 'Academy booked' && c.academy_date === '2026-12-29' && c.admin_status === 'pending' && r.outcome_by === 'Nina Booker' && JSON.parse(r.outcome_log).length === 1,
-    '↩️ Undo: Academy booked for Tue 29 Dec again, still Nina\'s, waiting for an admin');
+  ok(c.outcome === 'Academy booked' && c.academy_date === '2027-01-04' && c.admin_status === 'pending' && r.outcome_by === 'Nina Booker' && JSON.parse(r.outcome_log).length === 1,
+    '↩️ Undo: Academy booked for Mon 4 Jan again, still Nina\'s, waiting for an admin');
   r = await call(ninaTok, 'adminUndo', { id: bea });
   ok(!r.ok && /Admin only/.test(r.error), 'a booker can\'t undo an admin\'s decision');
 

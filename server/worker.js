@@ -26,6 +26,10 @@ function io(op, ...args) {
 }
 function sleep(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.max(0, ms)); }
 const str = v => (v === null || v === undefined ? '' : v instanceof Date ? v.toISOString() : typeof v === 'string' ? v : String(v));
+// What the database will take as JSON: no half of an emoji (text cut with .slice(0, N) can end on one) and no NUL. Postgres refuses
+// both, the row could then never be written, and the phone was told "Trying again…" for ever with everything behind it waiting
+// (23 Dec 2026). The half is dropped; nothing else changes.
+const whole = s => s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|\u0000/g, '');
 
 // ───── Sheets (one tab = one jl.tabs row + its jl.rows, in order) ─────
 let LOADED = {};  // tabs read during this job; dropped when the lock is taken or released (others may have written)
@@ -102,7 +106,7 @@ class Sheet {
   }
   save(rows) {
     if (!rows.length) return;
-    const rids = io('rows.write', this.name, rows.map(x => ({ rid: x.rid, vals: x.vals.map(str) })));
+    const rids = io('rows.write', this.name, rows.map(x => ({ rid: x.rid, vals: x.vals.map(v => whole(str(v))) })));
     rows.forEach((x, i) => { x.rid = rids[i]; });
     this.mark(rows);
   }

@@ -75,8 +75,13 @@ const CONFIG = {
   BA_NUDGE_FROM: '08:00', BA_NUDGE_TO: '21:59',  // …only in these hours (one booked overnight is alerted at 08:00)
   BA_MORNING_TIME: '08:00',       // on the day: "🌅 Today 9:45am: N of yours", who's confirmed and who isn't
   BA_CHASE_TIME: '16:00',         // on the day: anyone who didn't come and still hasn't had "sorry we missed you" or a rebook
-  // Weekdays the office is shut: a BA can't book them, and their "sorry we missed you" offers the next open days
+  // Weekdays with no 1st appointments (his Christmas & New Year poster: 24, 25, 28, 31 Dec and 1 Jan). Nobody can book one: a BA
+  // from 17 Dec, the booking team and the Indeed sessions on his login from 23 Dec 2026 (Angad, with the poster: "You have my rules,
+  // which days to book, which not to book… make sure this is followed"). "Sorry we missed you" offers the next open days.
   CLOSED_DAYS: ['2026-12-24', '2026-12-25', '2026-12-28', '2026-12-31', '2027-01-01'],
+  // BA Academy's break (the same poster: last Academy Mon 14 Dec, "on break from 15 December to 3 January", it resumes Mon 4 Jan):
+  // no Day 1 is booked or moved into it
+  ACADEMY_BREAKS: [{ from: '2026-12-15', to: '2027-01-03' }],
   BOOK_LENGTH_MIN: 90,            // "done by 11:30" in the reminder: the slot time plus this (the long end of "approximately 60–90 minutes")
   // Who hosts the presentation, by first name (Angad, 12 Nov): "Rubal or Jess will be hosting and expecting you" in the reminder,
   // and "…will have your name ready at the door" on the link's preview card (app/build.js reads this line for the card)
@@ -804,13 +809,14 @@ function publicUser(u) { return { id: u.id, name: u.name, email: u.email, compan
 function userFromToken(tok) {
   if (!tok) return null;
   const cache = CacheService.getScriptCache();
-  let uidv = cache.get('s_' + tok), exp = '';
+  const ck = 's_' + sha(tok);  // the cache is keyed by the token's hash, like the Sessions tab: never the token itself (23 Dec 2026)
+  let uidv = cache.get(ck), exp = '';
   if (uidv && uidv.indexOf('|') > 0) { exp = uidv.split('|')[1]; uidv = uidv.split('|')[0]; }
   if (!uidv) {
     const s = readTable('Sessions').filter(x => x.token === sha(tok))[0];
     if (!s || s.expires < nowStr()) return null;
     uidv = s.user_id; exp = s.expires;
-    cache.put('s_' + tok, uidv + '|' + exp, 21600);
+    cache.put(ck, uidv + '|' + exp, 21600);
   }
   if (exp && exp < nowStr()) return null;  // the 30 days are up: the cache gives no extra hours
   const u = userById(uidv);
@@ -833,18 +839,50 @@ function issueCode(email) {
   });
   return code;
 }
+/** Who asked for a login code, as the Log keeps it (22 Dec 2026: these lines carried every address typed into the login box, team
+ *  members' and anyone else's, for six months, in a Log that's copied to the Sheet). Someone on the team: their name. Anyone else:
+ *  the address with its first part cut ("ma…@gmail.com"), so a mistyped ending still shows and nobody's address is kept. */
+function loginWho(email) {
+  const all = usersAll().filter(x => normEmail(x.email) === email), u = all.filter(x => truthy(x.active))[0] || all[0];
+  return u ? u.name + (truthy(u.active) ? '' : ' (switched off)') : maskEmail(email);
+}
+function maskEmail(e) { return String(e || '').replace(/^([^@]{0,2})[^@]*/, '$1…'); }
+/** Once, from 22 Dec 2026: the login lines already in the Log (255 since October) said whose code it was by address; each now says it as
+ *  a new one does (loginWho). Two Team saves from 7 Dec had addresses typed in as "other names": those are cut the same way. The
+ *  welcome-email lines keep the team mailbox they went from (the rule since 30 Oct). */
+function loginLogScrubbed() {
+  if (todayStr() < '2026-12-22') return;
+  const p = PropertiesService.getScriptProperties();
+  if (p.getProperty('LOGIN_LOG_SCRUBBED')) return;
+  withLock(() => {
+    if (p.getProperty('LOGIN_LOG_SCRUBBED')) return;
+    let n = 0;
+    readTable('Log').filter(l => ['login_code', 'hub_login', 'user_save'].indexOf(l.action) >= 0 && /\S@\S/.test(l.detail)).forEach(l => {
+      const m = l.action === 'login_code' ? String(l.detail).match(/^(\S+@\S+)( · .*)$/) : null;
+      const now = l.action === 'hub_login' ? '' : m ? loginWho(normEmail(m[1])) + m[2] : String(l.detail).replace(/[^\s|,;:"'()]+@[^\s|,;:"'()]+/g, maskEmail);
+      if (now === l.detail) return;
+      l.detail = now; writeRow('Log', l); n++;
+    });
+    // …and an "other name" still held that is an email address (never sent to the check-in page since 17 Dec, but still in Team and the Sheet)
+    let m = 0;
+    delete MEMO.Users;
+    readTable('Users').filter(x => /@/.test(x.aliases || '')).forEach(x => { x.aliases = aliasesOf(x).filter(a => a.indexOf('@') < 0).join(' | '); writeRow('Users', x); m++; });
+    if (m) usersChanged();
+    p.setProperty('LOGIN_LOG_SCRUBBED', nowStr() + ' · ' + n + ' lines' + (m ? ' · ' + m + ' other names' : ''));
+  });
+}
 function requestCode(req) {
   const email = normEmail(req.email);
   if (!email) throw new Error('Type your work email.');  // never a code for someone on the team by name only (no email)
   const cache = CacheService.getScriptCache(), rk = codeLimitKey(email), n = Number(cache.get(rk) || 0);
   if (n >= 5) {
-    log(null, 'login_code', '', email + ' · limit reached');
+    log(null, 'login_code', '', loginWho(email) + ' · limit reached');
     throw new Error('That\'s 5 codes in 15 minutes. Check Spam/Junk for the newest one, or ask Angad, Jess, Satpal or Rubal to show you a code in the app (Team → your name → 🔑).');
   }
   cache.put(rk, String(n + 1), 900);
   const u = usersAll().filter(x => normEmail(x.email) === email && truthy(x.active))[0];
   // Same response whether or not the email exists, so the list of staff can't be probed. The Log says which (admins only).
-  log(null, 'login_code', '', email + (u ? ' · emailed' : ' · no active team member with this email'));
+  log(null, 'login_code', '', loginWho(email) + (u ? ' · emailed' : ' · no active team member with this email'));
   if (!u) return { sent: true };
   const code = issueCode(email);
   MailApp.sendEmail({
@@ -879,7 +917,8 @@ function verifyCode(req) {
   return withLock(() => {
     const rec = readTable('Codes').filter(x => x.email === email)[0];
     if (!rec || rec.expires < nowStr()) throw new Error("That code isn't right or has expired. Check the latest email, or request a new code.");
-    if (Number(rec.attempts) >= 5) throw new Error('Too many attempts — request a new code.');
+    // The same words as any wrong code: "Too many attempts" was only ever said for an address with a live code, i.e. someone on the team (23 Dec 2026)
+    if (Number(rec.attempts) >= 5) throw new Error("That code isn't right or has expired. Check the latest email, or request a new code.");
     if (rec.code_hash !== sha(code + '|' + email)) {
       rec.attempts = String(Number(rec.attempts) + 1); writeRow('Codes', rec);
       throw new Error("That code isn't right or has expired. Check the latest email, or request a new code.");
@@ -920,7 +959,7 @@ function hubLogin(req) {
   const email = normEmail(r.email);
   const u = usersAll().filter(x => normEmail(x.email) === email && truthy(x.active))[0];
   if (!u) throw new Error('You don\'t have access to the recruitment app. Ask ' + ADMINS.map(a => a.name.split(' ')[0]).join(', ').replace(/, ([^,]*)$/, ' or $1') + '.');
-  log(u, 'hub_login', '', email);
+  log(u, 'hub_login', '', '');  // who is in the Log's own column: never the address
   return withLock(() => newSession(u));
 }
 /** Onboarded → their company's playbook opens (LINK: FR Playbook, JUSS: HelloFresh), email sign-in only. Never Recruitment. */
@@ -1141,7 +1180,10 @@ function submitEval(req) {
     if (status === 'edited' && wasYes) c.q13_unspent = 'Yes';
     // The form filled in after their booker already booked Day 1: the booking waits for an admin, like one made after it
     let waits = false;
-    if (c.q13_unspent === 'Yes' && !wasYes && c.outcome === 'Academy booked' && !c.admin_status) { c.admin_status = 'pending'; waits = true; }
+    // …and an approval given before they declared it doesn't cover it (23 Dec 2026: rated RED, booked, approved for the RED, and the
+    // evaluation then arrived with a "Yes": the flag read "approved by …" and nothing waited). Booked: it waits. Not booked: the decision is needed.
+    if (c.q13_unspent === 'Yes' && !wasYes && c.outcome === 'Academy booked' && (!c.admin_status || c.admin_status === 'approved')) { c.admin_status = 'pending'; waits = true; }
+    else if (c.q13_unspent === 'Yes' && !wasYes && c.admin_status === 'approved') c.admin_status = '';
     const pres = presenterAnswer(a);
     if (pres) { c.presented_by_id = pres.id; c.presented_by = pres.name; }
     if (status === 'new') c.eval_at = nowStr(); else c.eval_edited_at = nowStr();
@@ -1184,7 +1226,13 @@ function welcomeInfo(req) {
 function confirmAcademy(req) {
   const c = withLock(() => {
     const x = welcomeByToken(req.t);
-    if (!x.academy_confirmed_at) { x.academy_confirmed_at = nowStr(); writeRow('Candidates', x); log(null, 'academy_confirmed', x.id, ''); x._new = true; }
+    if (!x.academy_confirmed_at) {
+      // Not for someone who dropped out, was a no-show, or whose Day 1 has gone (23 Dec 2026: a no-show tapping the link two days
+      // later was told "You're locked in", and their booker got "✅ confirmed Day 1!"). As a booking's link says it (BOOK_GONE).
+      if (x.day1_status === 'dropped') throw new Error("This link isn't active. Message the person who booked you in.");
+      if (x.day1_status === 'no_show' || (x.academy_date && x.academy_date < todayStr())) throw new Error('That day has been and gone. Message the person who booked you in.');
+      x.academy_confirmed_at = nowStr(); writeRow('Candidates', x); log(null, 'academy_confirmed', x.id, ''); x._new = true;
+    }
     return x;
   });
   const b = c._new && c.booker_id ? userById(c.booker_id) : null;
@@ -1263,6 +1311,7 @@ function me(req, u) {
     welcomeFrom: isAdmin(u) ? welcomeFromInfo(u) : null,
     bookTeam: bookTeam(),
     bellTapFrom: CONFIG.BELL_TAP_FROM,  // from this week ending, a starter's campaign has to be tapped before they go on a bell sheet
+    academyBreaks: CONFIG.ACADEMY_BREAKS || [],  // no Day 1 inside one (the form's date starts after it)
     bookOwn: ownBook(u),  // a booker or presenter: their own Book Appts, only the bookings they made (17 Dec)
     bookView: bookView(u),  // named to see the Hyrre and Indeed appointments' status, not on the booking team (Satpal): Book Appts to look at only
     badges: canBadge(u),  // Day 1 → 🪪 Badges: the badge team only (Jess, Rubal, Renzy)
@@ -1373,9 +1422,18 @@ function saveOutcome(req, u) {
     if (walkedOut(c) && (!isAdmin(u) || req.outcome === 'Academy booked')) throw new Error(WALKED_OUT);
     if (req.outcome === 'Academy booked') {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(req.academy_date || '')) throw new Error('Pick the BA Academy Day 1 date.');
+      // Not into BA Academy's break (his poster, 23 Dec 2026): the date the form starts on was Mon 28 Dec, a day there is none
+      const brk = req.academy_date !== c.academy_date ? academyBreak(req.academy_date) : null;
+      if (brk) throw new Error(academyBreakMsg(brk));
     }
     c._wasBooked = c.outcome === 'Academy booked' && c.admin_status !== 'pending';
     const newDate = req.outcome === 'Academy booked' ? req.academy_date : '';
+    // The same save again inside two minutes (a double tap, or the phone asking twice after a slow or lost answer): nothing new for the
+    // call log or the Log (23 Dec 2026: each one added a second "No answer" line; live, two "Thinking it over" in the same minute)
+    const le = (() => { try { const l = JSON.parse(c.outcome_log || '[]'); return Array.isArray(l) ? l[l.length - 1] : null; } catch (x) { return null; } })();
+    if (le && le.by === u.name && le.o === req.outcome && c.outcome === req.outcome && (le.d || '') === newDate &&
+        (le.cb || '') === (wantsCallback(req.outcome) ? String(req.callback_at || '') : '') &&
+        (le.n || '') === String(req.outcome_notes || '').slice(0, 2000).slice(0, 300) && Math.abs(minsBetween(le.at, nowStr())) <= 2) return { c: c, again: true };
     if (newDate !== c.academy_date) { c.academy_confirmed_at = ''; c.day1_status = ''; c.day1_by = ''; c.day1_at = ''; c.day1_left_at = ''; c.day1_left_by = ''; }  // new date (e.g. rebooking a no-show) → confirm + mark again
     c.outcome = req.outcome;
     c.academy_date = newDate;
@@ -1404,6 +1462,7 @@ function saveOutcome(req, u) {
     return { c: c, alert: c.admin_status === 'pending' && !wasPending, starter: c.outcome === 'Academy booked' && c.admin_status !== 'pending' && !wasBooked };
   });
   const c = res.c;
+  if (res.again) return shape(c, u);
   if (res.starter) newStarterAlert(c);
   log(u, 'outcome', c.id, c.outcome + (c.outcome_late ? ' LATE' : ''));
   if (res.alert) {
@@ -1437,6 +1496,9 @@ function adminDecision(req, u) {
   const c = withLock(() => {
     const c = getC(req.id);
     if (['approved', 'rejected'].indexOf(req.decision) < 0) throw new Error('Bad decision');
+    // The same decision again (a second tap, or the phone asking twice after a slow answer): nothing new to log, alert or undo
+    // (23 Dec 2026: Decline twice left two "Declined by admin" lines, and Undo took only one off: "undone", and still Not suitable)
+    if (c.admin_status === req.decision && (req.decision === 'approved' || c.outcome === 'Not suitable')) { c._again = true; return c; }
     c.admin_status = req.decision; c.admin_note = String(req.note || '').slice(0, 500);
     c.admin_by = u.name; c.admin_at = nowStr();
     if (c.q13_unspent === 'Yes') c.admin_note_private = 'TRUE';  // decided on a declared conviction: the notes are the admins' for good, whatever is corrected or decided later (shape)
@@ -1450,7 +1512,7 @@ function adminDecision(req, u) {
     log(u, 'admin_' + req.decision, c.id, c.admin_note ? 'with a note' : '');  // the note stays on them (trimmed at 12 weeks), not in the Log
     return c;
   });
-  if (req.decision === 'approved' && onboardable(c)) newStarterAlert(c);  // approved = a new starter to onboard
+  if (req.decision === 'approved' && onboardable(c) && !c._again) newStarterAlert(c);  // approved = a new starter to onboard
   return shape(c, u);
 }
 
@@ -1467,15 +1529,17 @@ function adminUndo(req, u) {
     const isDecline = last.o === 'Not suitable' && last.at === c.admin_at && /^(Declined by admin|Academy booking rejected)/.test(last.n || '');
     if (c.admin_status !== 'rejected' || c.outcome !== 'Not suitable' || !isDecline)
       throw new Error('Something has been logged since the decline, so it can\'t be undone here. Update the outcome instead.');
-    const was = l[l.length - 2];  // the response before the decline, if there was one
-    l.pop();
+    const declineLine = e => !!e && e.o === 'Not suitable' && /^(Declined by admin|Academy booking rejected)/.test(e.n || '');
+    let firstAt = c.admin_at;
+    while (l.length && declineLine(l[l.length - 1])) firstAt = l.pop().at || firstAt;  // every decline line at the end, should it have been logged twice
+    const was = l[l.length - 1];  // the response before the decline, if there was one
     c.outcome_log = l.length ? JSON.stringify(l) : '';
     if (was) {
       c.outcome = was.o || ''; c.academy_date = was.d || '';
       c.callback_at = wantsCallback(c.outcome) ? was.cb || '' : '';
     } else {
       c.outcome = ''; c.academy_date = ''; c.callback_at = '';
-      if (c.outcome_at === c.admin_at) { c.outcome_at = ''; c.outcome_by = ''; c.outcome_late = ''; }  // the decline was their only outcome
+      if (c.outcome_at >= firstAt) { c.outcome_at = ''; c.outcome_by = ''; c.outcome_late = ''; }  // the decline was their only outcome
     }
     c.admin_status = c.outcome === 'Academy booked' ? 'pending' : '';  // a booking it rejected waits again; otherwise the decision is needed again
     c.admin_by = ''; c.admin_at = ''; c.admin_note = '';
@@ -1526,7 +1590,8 @@ function fixConviction(req, u) {
     c.q13_unspent = req.answer;
     let through = false;
     if (req.answer === 'No' && c.admin_status === 'pending' && c.rag !== 'R' && !truthy(c.repeat_block)) { c.admin_status = ''; through = c.outcome === 'Academy booked'; }
-    if (req.answer === 'Yes' && changed && c.outcome === 'Academy booked' && !c.admin_status) c.admin_status = 'pending';
+    if (req.answer === 'Yes' && changed && c.outcome === 'Academy booked' && (!c.admin_status || c.admin_status === 'approved')) c.admin_status = 'pending';  // an approval from before the "Yes" doesn't cover it
+    else if (req.answer === 'Yes' && changed && c.admin_status === 'approved') c.admin_status = '';
     writeRow('Candidates', c);
     if (changed) log(u, 'answer_fixed', c.id, 'convictions question');
     return { c: c, through: through };
@@ -1617,6 +1682,7 @@ function reassignBooker(req, u) {
     const c = getC(req.id);
     const picked = userById(req.booker_id);
     if (!picked) throw new Error('Booker not found');
+    if (!truthy(picked.active) && !isHyrreBooker(picked)) throw new Error(picked.name + ' no longer has access, so nothing new is credited to them.');  // nobody switched off is ever credited
     const b = creditTo(picked, c.attended_date);  // Rubal's and Satpal's are credited to Jess (CONFIG.CREDIT_TO)
     if (c.booker_id === b.id) return shape(c, u);
     // An appointment from the Indeed sessions stays with whoever those are credited to (Jess), whoever the candidate picked and
@@ -1840,6 +1906,7 @@ function saveUser(req, u) {
   if (isHyrreBooker(x)) throw new Error('Megan Hyrre comes with the Hyrre link: she can\'t be edited.');
   const email = String(x.email || '').trim().toLowerCase();
   if (!String(x.name || '').trim()) throw new Error('Name required');
+  if (/@/.test(String(x.name))) throw new Error('That looks like an email address. Put their name under Name and the address under Email.');  // names go to the public check-in page
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('That email doesn\'t look right.');
   if (['LINK', 'JUSS'].indexOf(x.company) < 0) throw new Error('Company must be LINK or JUSS');
   const roles = (x.roles || []).filter(r => ['admin', 'presenter', 'booker', 'availability'].indexOf(r) >= 0);
@@ -1848,6 +1915,7 @@ function saveUser(req, u) {
   const isNew = !x.id;
   let oldEmail = '', moved = 0, tookFrom = '';
   const saved = withLock(() => {
+    delete MEMO.Users;  // read fresh now the lock is held: the copy from before it can be a row out once someone's been deleted meanwhile (23 Dec 2026: the save then landed on the next person's record)
     const all = readTable('Users');
     // Someone who left still holding the email (5 Nov: the shared recruitment mailbox was Fiza's; Christie took it over, and "Add a
     // person" said "already used"): it moves to the new person. Someone with access keeps theirs.
@@ -1868,9 +1936,11 @@ function saveUser(req, u) {
     if (inSettings.length) throw new Error(rec.name + ' is set up by that exact name for ' + inSettings.join(', ') + '. Changing it here would switch those off for them. Ask Angad to have the name changed in the app\'s settings first.');
     // A leaver's record is never turned into someone else's (5 Nov: Fiza's switched-off record was renamed to the new recruiter, which
     // put her name on every appointment Fiza booked, and the record stayed switched off). A typo fix (a near spelling) is fine.
-    if (rec && renamed && !truthy(rec.active) && !nameNear(rec.name, x.name) && !closeSpelling(rec.name, x.name) && readTable('Candidates').some(c => c.booker_id === rec.id))
+    // …with candidates or without (23 Dec 2026: a leaver with none could be renamed, and their phone, still logged in, was then the new person).
+    if (rec && renamed && !truthy(rec.active) && !nameNear(rec.name, x.name) && !closeSpelling(rec.name, x.name))
       throw new Error(rec.name + ' has left: their past weeks keep their name. To add someone new, use Add a person (an email they share with ' + rec.name.split(' ')[0] + ' moves across by itself).');
     if (rec && rec.id === u.id && (roles.indexOf('admin') < 0 || !x.active)) throw new Error("You can't remove your own admin access.");
+    const wasOn = !!rec && truthy(rec.active);
     if (!rec) rec = { id: uid(), created_at: nowStr() };
     if (x.aliases !== undefined) rec.aliases = checkAliases(x.aliases, rec, x.name, all);
     else rec.aliases = rec.aliases || '';
@@ -1879,6 +1949,7 @@ function saveUser(req, u) {
     if (holder) { holder.email = ''; writeRow('Users', holder); tookFrom = holder.name; log(u, 'user_save', '', holder.name + ': email moved to ' + rec.name + ' (switched off)'); }
     rec._row ? writeRow('Users', rec) : appendRow('Users', rec);
     usersChanged();
+    if (wasOn && !x.active) endSessions(rec.id);  // switched off: every phone of theirs is logged out for good, not just refused while they're off
     // Renamed: their candidates show the new name too
     if (renamed) readTable('Candidates').filter(c => c.booker_id === rec.id && c.booker_name !== rec.name).forEach(c => { c.booker_name = rec.name; writeRow('Candidates', c); });
     if (oldCo && oldCo !== rec.company) moved = bookerMovedCompany(rec);
@@ -2227,7 +2298,7 @@ function matchBooker(typed, day) {
 function checkAliases(list, rec, name, all) {
   const raw = Array.isArray(list) ? list.join('\n') : String(list || '');
   // An email address isn't a name (other names are shown on the public check-in page): dropped when the person is next saved
-  const out = aliasesOf({ aliases: raw }).filter(a => normName(a) !== normName(name) && a.indexOf('@') < 0);
+  const out = aliasesOf({ aliases: raw }).filter(a => normName(a) !== normName(name) && a.indexOf('@') < 0 && a.replace(/\D/g, '').length < 7);  // nor a phone number
   if (out.length > 30) throw new Error('That\'s a lot of other names: 30 at most.');
   out.forEach(a => {
     const k = normName(a);
@@ -2274,6 +2345,7 @@ function linkTypedBookings(b, u) {
   };
   if (!readTable('Candidates').some(match)) return 0;
   const n = withLock(() => {
+    delete MEMO.Candidates;  // fresh, now the lock is held
     const rows = readTable('Candidates').filter(match);
     rows.forEach(c => { const to = creditTo(b, c.attended_date); c.booker_id = to.id; c.booker_name = to.name; c.company = b.company; writeRow('Candidates', c); });
     return rows.length;
@@ -2282,6 +2354,16 @@ function linkTypedBookings(b, u) {
   return n;
 }
 
+/** Someone switched off or deleted: their logins end (the Sessions rows go), so a phone of theirs can't come back to life if the
+ *  record is ever switched on again or reused (23 Dec 2026). Call with the lock held. */
+function endSessions(userId) {
+  try {
+    delete MEMO.Sessions;
+    const cache = CacheService.getScriptCache();
+    readTable('Sessions').filter(r => r.user_id === userId).forEach(r => cache.remove('s_' + r.token));  // the cache is keyed by the same hash
+    deleteWhere('Sessions', r => r.user_id === userId);
+  } catch (e) { console.error(e); }
+}
 /** Delete a user outright. If they still own candidates, switch them off instead (keeps pay history intact). */
 function deleteUser(req, u) {
   if (!isAdmin(u)) throw new Error('Admin only');
@@ -2292,6 +2374,7 @@ function deleteUser(req, u) {
     const rec = readTable('Users').filter(o => o.id === req.id)[0];
     if (!rec) throw new Error('User not found');
     const owns = readTable('Candidates').some(c => c.booker_id === rec.id);
+    endSessions(rec.id);
     if (owns) {
       rec.active = ''; writeRow('Users', rec); usersChanged();
       log(u, 'user_deactivate', '', rec.name + ' (has candidates)');
@@ -2418,8 +2501,14 @@ function addStarter(req, u) {
   if (['LINK', 'JUSS'].indexOf(req.company) < 0 || (req.campaign === 'TMM' && req.company !== 'JUSS')) throw new Error('HelloFresh, Fundraising or Modern Milkman?');
   const we = weekEnding(/^\d{4}-\d\d-\d\d$/.test(req.weekEnding || '') ? req.weekEnding : todayStr()), coach = req.coach_id ? userById(req.coach_id) : null;
   const day1 = /^\d{4}-\d\d-\d\d$/.test(req.day1_date || '') && weekEnding(req.day1_date) === we ? req.day1_date : addDays(we, -6);
-  const r = withLock(() => appendRow('Availability', { id: uid(), created_at: nowStr(), week_ending: we, candidate_id: '', day1_date: day1, full_name: name, mobile: mobile,
-    company: req.company, campaign: req.campaign === 'TMM' ? 'TMM' : req.company === 'JUSS' ? 'HF' : 'FR', coach_id: coach ? coach.id : '', coach_name: coach ? coach.name : '', driver: '', w1: AV_BLANK, w2: AV_BLANK, notes: '', updated_at: nowStr(), updated_by: u.name }));
+  const r = withLock(() => {
+    // Already on this week's list (a second tap, or the same request sent twice after a slow answer): never the same starter twice
+    delete MEMO.Availability;
+    if (readTable('Availability').some(a => a.week_ending === we && !a.removed_at && normName(a.full_name) === normName(name)))
+      throw new Error(name + ' is already on this week\'s list.');
+    return appendRow('Availability', { id: uid(), created_at: nowStr(), week_ending: we, candidate_id: '', day1_date: day1, full_name: name, mobile: mobile,
+    company: req.company, campaign: req.campaign === 'TMM' ? 'TMM' : req.company === 'JUSS' ? 'HF' : 'FR', coach_id: coach ? coach.id : '', coach_name: coach ? coach.name : '', driver: '', w1: AV_BLANK, w2: AV_BLANK, notes: '', updated_at: nowStr(), updated_by: u.name });
+  });
   log(u, 'availability_add', '', name + ' (w/e ' + we + ')');
   return availRows(we).filter(x => x.id === r.id)[0];
 }
@@ -2590,6 +2679,7 @@ function trimHdPhotos() {
   const before = addDays(weekEnding(today), -7 * PHOTO_HD_WEEKS);
   return withLock(() => {
     const p = PropertiesService.getScriptProperties();
+    delete MEMO.Availability;  // fresh, now the lock is held
     const old = readTable('Availability').filter(a => truthy(a.photo_hd) && a.week_ending && a.week_ending < before);
     old.forEach(a => { p.deleteProperty(photoHdKey(a.id)); a.photo_hd = ''; writeRow('Availability', a); });
     if (old.length) log({ name: 'App' }, 'photos_trimmed', '', old.length + ' full-size photo' + (old.length === 1 ? '' : 's') + ' over ' + PHOTO_HD_WEEKS + ' weeks old (the small copies stay)');
@@ -3109,6 +3199,7 @@ function keepWarm() {
   try { officeToJess(); } catch (e) { console.error(e); }  // once, from 17 Dec 2026
   try { ratingPutBack(); } catch (e) { console.error(e); }  // once, from 17 Dec 2026
   try { linkIndeedCompany(); } catch (e) { console.error(e); }  // once, from 16 Dec 2026
+  try { loginLogScrubbed(); } catch (e) { console.error(e); }  // once, from 22 Dec 2026
   try { maybeAvailReminder(); } catch (e) { console.error(e); }
   try { maybeDay1Results(); } catch (e) { console.error(e); }
   try { maybeDailyDigest(); } catch (e) { console.error(e); }  // each on its own: one failing never stops the rest
@@ -3345,6 +3436,10 @@ function markDay1(req, u) {
     // own starter dropped out or move them to Tuesday (30 Oct: a booker marked their starter "didn't continue" at 2 am)
     if (!isAdmin(u) && (['arrived', 'no_show', 'left', 'stayed'].indexOf(req.status) >= 0 || (req.status === '' && c.day1_status !== 'dropped')))
       throw new Error('Arrived, no-show and didn\'t continue are ticked by Jess or Rubal.');
+    // …and only before the day: once their Day 1 has come, dropping, moving or undoing is the admins' too (23 Dec 2026: the app hid
+    // those buttons for a booker from the day on, but the server still took them, over an admin's Arrived)
+    if (!isAdmin(u) && (c.academy_date <= todayStr() || c.day1_status === 'arrived' || c.day1_status === 'no_show'))
+      throw new Error('From their Day 1 on, changes are made by Jess or Rubal.');
     if (c.outcome !== 'Academy booked') throw new Error('They aren\'t booked onto the Academy.');
     // Came on Day 1 but didn't come back after it (Angad's Tuesday list, 27 Oct): still a Day 1 start, off availability. stayed = undo.
     if (req.status === 'left' || req.status === 'stayed') {
@@ -3362,6 +3457,7 @@ function markDay1(req, u) {
     if (move) {
       const from = c.academy_date, to = addDays(from, req.status === 'next_day' ? 1 : -1);
       if (to < todayStr()) throw new Error('That day has already gone.');
+      if (academyBreak(to)) throw new Error(academyBreakMsg(academyBreak(to)));
       c.academy_date = to; c.day1_status = ''; c.day1_by = ''; c.day1_at = '';
       writeRow('Candidates', c);
       log(u, 'day1_moved', c.id, from + ' → ' + to);
@@ -3556,6 +3652,7 @@ function nameNear(a, b) {
  *  pull). The booking becomes came and the check-in points at it; who booked the check-in never changes (Angad, 27 Oct).
  *  From the 10:30 "didn't come" and every Hyrre pull, for the days in the window. */
 function linkLateCheckins(from, to) {
+  delete MEMO.Bookings; delete MEMO.Candidates;  // always called with the lock held: read both fresh, so a rating or a CONFIRM saved a moment ago isn't written back over (23 Dec 2026)
   const open = readTable('Bookings').filter(b => b.status === 'booked' && b.slot_date >= from && b.slot_date <= to);
   if (!open.length) return 0;
   const days = {}; open.forEach(b => { days[b.slot_date] = true; });
@@ -3644,7 +3741,7 @@ function saveBooking(req, u) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < today) throw new Error('Pick the day of their presentation.');
   if (weekday(day) === 0 || weekday(day) === 6) throw new Error('Presentations are Monday to Friday.');
   if (day > addDays(today, 60)) throw new Error('That\'s more than 2 months away.');
-  if (!canBook(u) && officeClosed(day)) throw new Error('The office is closed on ' + longDate(day) + '. Pick another day.');
+  if (officeClosed(day)) throw new Error('The office is closed on ' + longDate(day) + '. Pick another day.');  // everyone: the booking team and the Indeed sessions too (23 Dec 2026)
   const source = BOOK_SOURCES.indexOf(f.source) >= 0 ? f.source : BOOK_SOURCES[0];
   const notes = String(f.notes || '').trim().slice(0, 300);
   return withLock(() => {
@@ -3741,6 +3838,9 @@ function baAccountFor(id, s) {
   return had ? had.account : a;
 }
 function officeClosed(day) { return (CONFIG.CLOSED_DAYS || []).indexOf(day) >= 0; }
+/** BA Academy's break that a day falls in (CONFIG.ACADEMY_BREAKS), else null; and what to say when a Day 1 is asked for inside one. */
+function academyBreak(day) { return (CONFIG.ACADEMY_BREAKS || []).filter(b => day >= b.from && day <= b.to)[0] || null; }
+function academyBreakMsg(b) { return 'BA Academy is on a break from ' + longDate(b.from) + ' to ' + longDate(b.to) + '. Day 1s start again on ' + longDate(addDays(b.to, 1)) + '.'; }
 /** act: sent (kind confirm · remind · missed, via whatsapp · sms) · yes (they replied YES) · cancel. */
 function bookingAction(req, u) {
   if (!bookAny(u)) throw new Error('Only the booking team can do that.');
@@ -4098,6 +4198,7 @@ function hyrreInfo() {
 /** A weekday with no pull by CONFIG.HYRRE.LATE: the booking team hears (once), so Megan's bookings never quietly go missing. */
 function maybeHyrreLate() {
   const now = nowStr(), today = now.slice(0, 10), hm = now.slice(11, 16), wd = weekday(today);
+  // Every weekday, the closed days over Christmas included (Angad, 23 Dec 2026, asked whether to keep alerts quiet on them: "Let the app working as normal")
   if (wd === 0 || wd === 6 || hm < CONFIG.HYRRE.LATE || hm > '16:59') return;
   const last = hyrreInfo(), p = PropertiesService.getScriptProperties();
   if (!last || String(last.at).slice(0, 10) === today) return;  // not set up yet, or it ran
@@ -4544,11 +4645,13 @@ function onboardSend(req, u) {
   const m = onboardEmail(c, s, pick), brand = ONBOARD[brandCo(c, pick)].brand;
   const opts = { htmlBody: m.html, name: s.name + ' | ' + brand };
   if (s.email !== scriptEmail()) opts.from = s.email;
-  GmailApp.sendEmail(m.to, m.subject, m.text, opts);
   return withLock(() => {
     const x = getC(req.id);
     x.onboard_email_at = nowStr(); x.onboard_email_by = u.name;
     writeRow('Candidates', x);
+    // Sent once it's recorded, with the lock held (23 Dec 2026: sent before the lock, a busy moment answered "Trying again…" with the
+    // email already on its way and nothing recorded, so the second tap sent it twice)
+    GmailApp.sendEmail(m.to, m.subject, m.text, opts);
     log(u, 'welcome_email', x.id, 'from ' + s.email);  // their address stays on the candidate only (GDPR)
     return shape(x, u);
   });

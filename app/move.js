@@ -2,8 +2,10 @@
 // app/site.json: "url" = where the app lives now; "movedFrom" = its old addresses. build.js puts the script below at the
 // very top of every page. The same files are served at both addresses, so the script works out where it is:
 //  - on an old address: forward to the same page at the new one (same ?c= / ?t= link), carrying the login (lr_tok) and,
-//    for candidates, who they are (lr_cand) in the #, which never reaches any server. Not while something on this phone
-//    is still waiting to reach Google (it sends from here first; the next open moves).
+//    for candidates, who they are (lr_cand) in the #, which never reaches any server. Always: until 23 Dec 2026 it held back
+//    while a save on this phone was still waiting to be sent "from here first", but since 19 Oct nothing can be sent from the
+//    old address (the app's API is only at the new one), so such a phone stayed on a page where nothing worked, for good.
+//    What was waiting is never carried in the #: a link could then make a logged-in phone send anything.
 //  - on the new address: take the login from the #, then clear the # from the address bar.
 //  - an icon added to the Home Screen at an OLD address still opens the old page, which forwards here: the mark lr_app goes with it
 //    (18 Dec 2026). An iPhone shows the new address inside a Safari frame then, where alerts can never be switched on, whatever its
@@ -26,7 +28,6 @@ module.exports = function moveScript(to, from) {
     } catch (e) {}
     var h = location.href;
     for (var i = 0; i < F.length; i++) if (h.indexOf(F[i]) === 0) {
-      try { if (JSON.parse(ls.getItem('lr_outbox') || '[]').length || Object.keys(JSON.parse(ls.getItem('lr_sendq') || '{}')).length) return; } catch (e) {}
       var carry = {}, n = 0;
       K.forEach(function (k) { var v = ls.getItem(k); if (v && v !== 'null') { carry[k] = v; n++; } });
       try { if (navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)) { carry.lr_app = '1'; n++; } } catch (e) {}

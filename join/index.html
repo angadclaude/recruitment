@@ -16,7 +16,6 @@
     } catch (e) {}
     var h = location.href;
     for (var i = 0; i < F.length; i++) if (h.indexOf(F[i]) === 0) {
-      try { if (JSON.parse(ls.getItem('lr_outbox') || '[]').length || Object.keys(JSON.parse(ls.getItem('lr_sendq') || '{}')).length) return; } catch (e) {}
       var carry = {}, n = 0;
       K.forEach(function (k) { var v = ls.getItem(k); if (v && v !== 'null') { carry[k] = v; n++; } });
       try { if (navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)) { carry.lr_app = '1'; n++; } } catch (e) {}
@@ -44,16 +43,16 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preload" href="fonts/anton-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/oswald-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=385d7aa7">
+  <link rel="stylesheet" href="app.css?v=e018c39a">
 </head>
 <body>
   <div id="boot" data-mode="staff" data-k="" data-cid=""></div>
   <div id="app"><div class="loading">Loading…</div></div>
   <div id="toast" class="toast" hidden></div>
   <script>(function () { var q = new URLSearchParams(location.search), b = document.getElementById('boot').dataset; b.k = q.get('t') || ''; b.cid = q.get('c') || ''; })();</script>
-  <script src="config.js?v=385d7aa7"></script>
-  <script src="logos.js?v=385d7aa7"></script>
-  <script src="qr.js?v=385d7aa7"></script>
+  <script src="config.js?v=e018c39a"></script>
+  <script src="logos.js?v=e018c39a"></script>
+  <script src="qr.js?v=e018c39a"></script>
   <script>
     window.OneSignalDeferred = window.OneSignalDeferred || [];
     if ((window.APP_CONFIG || {}).ONESIGNAL_APP_ID) {
@@ -61,7 +60,7 @@
       s.onerror = function () { window.__osLoadErr = true; }; document.head.appendChild(s);
     }
   </script>
-  <script src="bulletin.js?v=385d7aa7"></script>
-  <script src="app.js?v=385d7aa7"></script>
+  <script src="bulletin.js?v=e018c39a"></script>
+  <script src="app.js?v=e018c39a"></script>
 </body>
 </html>
