@@ -2747,10 +2747,11 @@ async function fillEval(p) {
     'someone added a moment ago gets their login code, even if a check-in saved the old team list at that moment (capitals / spaces don\'t matter)');
   await api('', 'requestCode', { email: 'nobody@example.com' });
   const codeLog = (await getJson('/dev/sheet?name=Log')).filter(r => r[2] === 'login_code').map(r => r[4]);
-  ok(codeLog.some(d => /monish\.s@example\.com · emailed/.test(d)) && codeLog.some(d => /nobody@example\.com · no active team member/.test(d)),
-    'every code request is logged (emailed / no such person), so "I never got a code" can be checked');
+  ok(codeLog.some(d => d === 'Monish Somalai · emailed') && codeLog.some(d => d === 'no…@example.com · no active team member with this email') && !codeLog.some(d => /monish\.s@|nobody@/.test(d)),
+    'every code request is logged (emailed / no such person), so "I never got a code" can be checked: by name for someone on the team, and never a whole address (22 Dec)');
   for (let i = 0; i < 4; i++) await api('', 'requestCode', { email: 'monish.s@example.com' });
   const lim = await post('/api', { action: 'requestCode', email: 'monish.s@example.com' });
+  ok((await getJson('/dev/sheet?name=Log')).some(r => r[2] === 'login_code' && r[4] === 'Monish Somalai · limit reached'), 'the sixth is logged as "Monish Somalai · limit reached"');
   ok(!lim.ok && /Check Spam\/Junk/.test(lim.error) && /show you a code/.test(lim.error), 'after 5 codes in 15 minutes: "Check Spam/Junk… or ask an admin to show you a code"');
   await ap.evaluate(() => localStorage.removeItem('lr_cache'));
   await ap.goto(APP + 'index.html'); await ap.waitForSelector('.tabbar button');

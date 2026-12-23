@@ -833,18 +833,45 @@ function issueCode(email) {
   });
   return code;
 }
+/** Who asked for a login code, as the Log keeps it (22 Dec 2026: these lines carried every address typed into the login box, team
+ *  members' and anyone else's, for six months, in a Log that's copied to the Sheet). Someone on the team: their name. Anyone else:
+ *  the address with its first part cut ("ma…@gmail.com"), so a mistyped ending still shows and nobody's address is kept. */
+function loginWho(email) {
+  const all = usersAll().filter(x => normEmail(x.email) === email), u = all.filter(x => truthy(x.active))[0] || all[0];
+  return u ? u.name + (truthy(u.active) ? '' : ' (switched off)') : maskEmail(email);
+}
+function maskEmail(e) { return String(e || '').replace(/^([^@]{0,2})[^@]*/, '$1…'); }
+/** Once, from 22 Dec 2026: the login lines already in the Log (255 since October) said whose code it was by address; each now says it as
+ *  a new one does (loginWho). Two Team saves from 7 Dec had addresses typed in as "other names": those are cut the same way. The
+ *  welcome-email lines keep the team mailbox they went from (the rule since 30 Oct). */
+function loginLogScrubbed() {
+  if (todayStr() < '2026-12-22') return;
+  const p = PropertiesService.getScriptProperties();
+  if (p.getProperty('LOGIN_LOG_SCRUBBED')) return;
+  withLock(() => {
+    if (p.getProperty('LOGIN_LOG_SCRUBBED')) return;
+    let n = 0;
+    readTable('Log').filter(l => ['login_code', 'hub_login', 'user_save'].indexOf(l.action) >= 0 && /\S@\S/.test(l.detail)).forEach(l => {
+      const m = l.action === 'login_code' ? String(l.detail).match(/^(\S+@\S+)( · .*)$/) : null;
+      const now = l.action === 'hub_login' ? '' : m ? loginWho(normEmail(m[1])) + m[2] : String(l.detail).replace(/[^\s|,;:"'()]+@[^\s|,;:"'()]+/g, maskEmail);
+      if (now === l.detail) return;
+      l.detail = now; writeRow('Log', l); n++;
+    });
+    p.setProperty('LOGIN_LOG_SCRUBBED', nowStr() + ' · ' + n + ' lines');
+  });
+}
 function requestCode(req) {
   const email = normEmail(req.email);
   if (!email) throw new Error('Type your work email.');  // never a code for someone on the team by name only (no email)
   const cache = CacheService.getScriptCache(), rk = codeLimitKey(email), n = Number(cache.get(rk) || 0);
   if (n >= 5) {
-    log(null, 'login_code', '', email + ' · limit reached');
+    log(null, 'login_code', '', loginWho(email) + ' · limit reached');
     throw new Error('That\'s 5 codes in 15 minutes. Check Spam/Junk for the newest one, or ask Angad, Jess, Satpal or Rubal to show you a code in the app (Team → your name → 🔑).');
   }
   cache.put(rk, String(n + 1), 900);
   const u = usersAll().filter(x => normEmail(x.email) === email && truthy(x.active))[0];
   // Same response whether or not the email exists, so the list of staff can't be probed. The Log says which (admins only).
-  log(null, 'login_code', '', email + (u ? ' · emailed' : ' · no active team member with this email'));
+  log(null, 'login_code', '', loginWho(email) + (u ? ' · emailed' : ' · no active team member with this email'));
   if (!u) return { sent: true };
   const code = issueCode(email);
   MailApp.sendEmail({
@@ -920,7 +947,7 @@ function hubLogin(req) {
   const email = normEmail(r.email);
   const u = usersAll().filter(x => normEmail(x.email) === email && truthy(x.active))[0];
   if (!u) throw new Error('You don\'t have access to the recruitment app. Ask ' + ADMINS.map(a => a.name.split(' ')[0]).join(', ').replace(/, ([^,]*)$/, ' or $1') + '.');
-  log(u, 'hub_login', '', email);
+  log(u, 'hub_login', '', '');  // who is in the Log's own column: never the address
   return withLock(() => newSession(u));
 }
 /** Onboarded → their company's playbook opens (LINK: FR Playbook, JUSS: HelloFresh), email sign-in only. Never Recruitment. */
@@ -3109,6 +3136,7 @@ function keepWarm() {
   try { officeToJess(); } catch (e) { console.error(e); }  // once, from 17 Dec 2026
   try { ratingPutBack(); } catch (e) { console.error(e); }  // once, from 17 Dec 2026
   try { linkIndeedCompany(); } catch (e) { console.error(e); }  // once, from 16 Dec 2026
+  try { loginLogScrubbed(); } catch (e) { console.error(e); }  // once, from 22 Dec 2026
   try { maybeAvailReminder(); } catch (e) { console.error(e); }
   try { maybeDay1Results(); } catch (e) { console.error(e); }
   try { maybeDailyDigest(); } catch (e) { console.error(e); }  // each on its own: one failing never stops the rest
