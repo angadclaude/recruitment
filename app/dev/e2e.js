@@ -3346,8 +3346,9 @@ async function fillEval(p) {
     await hq("insert into public.users (username, password, display_name) values ('zz.starter@example.com', 'x', 'Zz Starter')");
     ok(await hubCore.createHandoff(hq, await person('zz.starter@example.com'), 'recruit') === null && /expired/.test((await hubIn(await rawTicket('zz.starter@example.com', 'recruit'))).error),
       'new starters never get into Recruitment through the hub: only people active in Users (admins add them)');
-    const hubLog = async () => (await getJson('/dev/sheet?name=Log')).filter(r => r[2] === 'hub_login').map(r => r[4]);
-    ok((await hubLog()).join() === 'angad@linkmarketing.org.uk', 'each hub sign-in is in the Log');
+    // Who, by name, in the Log's own column: never the address (23 Dec 2026)
+    const hubLog = async () => (await getJson('/dev/sheet?name=Log')).filter(r => r[2] === 'hub_login').map(r => r[1] + '|' + r[4]);
+    ok((await hubLog()).join() === 'Angad Oshan|', 'each hub sign-in is in the Log, by name, with no address');
 
     // Launch: the button appears, the welcome email's playbook link goes through the hub, the playbook opens by itself
     await post('/dev/props', { HUB_SIGNIN: '1' });
@@ -3360,7 +3361,7 @@ async function fillEval(p) {
     await hp.goto('about:blank');  // coming from the hub (another site) is always a fresh page load
     await hp.goto(APP + 'index.html#hub='+ encodeURIComponent(await hubCore.createHandoff(hq, await person('jess@linkmarketing.org.uk'), 'recruit')) + '&r=%2F');
     await hp.waitForSelector('.tabbar button');
-    ok(!/hub=/.test(hp.url()) && (await hubLog()).pop() === 'jess@linkmarketing.org.uk',
+    ok(!/hub=/.test(hp.url()) && (await hubLog()).pop() === 'Jess Grace|',
       'arriving from the hub: signed in as Jess straight away, and the ticket is wiped from the address bar');
     await hp.reload(); await hp.waitForSelector('.tabbar button');
     ok(true, 'and she stays signed in (reopening the app doesn\'t ask again)');
