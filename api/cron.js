@@ -40,6 +40,8 @@ module.exports = async (req, res) => {
     try { await rt.call(s.fn); ran.push(s.fn); } catch (e) { console.error(s.fn, e); ran.push(s.fn + ' FAILED'); }
   }
   try { await rt.call('keepWarm'); ran.push('keepWarm'); } catch (e) { console.error('keepWarm', e); ran.push('keepWarm FAILED'); }
+  // The cache's expired rows go (23 Dec 2026: nothing ever deleted them: 458 of 460 were dead, back to 19 Oct, login tokens among their keys)
+  try { await rt.withDb(q => q('delete from jl.cache where expires_at < now()')); } catch (e) { console.error('cache prune', e); }
   // People who sent the Apply form on jussmarketing.co.uk: onto Book Appts, with the alert to whoever calls them (Angad, 20 Nov)
   let site;
   try { site = await siteApplicants(rt, db().sql); } catch (e) { console.error('site', e); site = { error: e.message }; }

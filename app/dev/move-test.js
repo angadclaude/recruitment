@@ -46,9 +46,9 @@ const ok = (c, m) => { console.log((c ? '  ✓ ' : '  ✗ ') + m); if (!c) fails
   r = await run({}, null, 'welcome-juss.html?t=tk1&n=Keira&d=2026-11-02');
   ok(r.who === 'NEW' && r.url === NEW + 'welcome-juss.html?t=tk1&n=Keira&d=2026-11-02', 'a welcome link sent last week: same page at the new address, link intact');
   r = await run({ lr_tok: tok, lr_outbox: JSON.stringify([{ action: 'saveNotes' }]) }, null, 'index.html');
-  ok(r.who === 'OLD', 'a save still waiting to reach Google: stays put to send it (moves on the next open)');
+  ok(r.who === 'NEW' && r.tok === tok, 'a save left waiting at the old address (it can never be sent from there now): moves all the same, still logged in');
   r = await run({ lr_sendq: JSON.stringify({ confirm_tk1: { t: 1 } }) }, null, 'welcome-link.html?t=tk1');
-  ok(r.who === 'OLD', 'a Confirm still waiting to send (no signal): stays put to send it');
+  ok(r.who === 'NEW' && r.url === NEW + 'welcome-link.html?t=tk1', 'a Confirm left waiting at the old address: moves all the same, to the same page (they tap Confirm again there)');
   r = await run({ lr_tok: tok }, { lr_tok: JSON.stringify('newer-login') }, 'index.html');
   ok(r.who === 'NEW' && r.tok === JSON.stringify('newer-login'), 'already logged in at the new address: that login is kept');
   await browser.close();

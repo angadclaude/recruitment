@@ -804,13 +804,14 @@ function publicUser(u) { return { id: u.id, name: u.name, email: u.email, compan
 function userFromToken(tok) {
   if (!tok) return null;
   const cache = CacheService.getScriptCache();
-  let uidv = cache.get('s_' + tok), exp = '';
+  const ck = 's_' + sha(tok);  // the cache is keyed by the token's hash, like the Sessions tab: never the token itself (23 Dec 2026)
+  let uidv = cache.get(ck), exp = '';
   if (uidv && uidv.indexOf('|') > 0) { exp = uidv.split('|')[1]; uidv = uidv.split('|')[0]; }
   if (!uidv) {
     const s = readTable('Sessions').filter(x => x.token === sha(tok))[0];
     if (!s || s.expires < nowStr()) return null;
     uidv = s.user_id; exp = s.expires;
-    cache.put('s_' + tok, uidv + '|' + exp, 21600);
+    cache.put(ck, uidv + '|' + exp, 21600);
   }
   if (exp && exp < nowStr()) return null;  // the 30 days are up: the cache gives no extra hours
   const u = userById(uidv);
@@ -857,7 +858,12 @@ function loginLogScrubbed() {
       if (now === l.detail) return;
       l.detail = now; writeRow('Log', l); n++;
     });
-    p.setProperty('LOGIN_LOG_SCRUBBED', nowStr() + ' · ' + n + ' lines');
+    // …and an "other name" still held that is an email address (never sent to the check-in page since 17 Dec, but still in Team and the Sheet)
+    let m = 0;
+    delete MEMO.Users;
+    readTable('Users').filter(x => /@/.test(x.aliases || '')).forEach(x => { x.aliases = aliasesOf(x).filter(a => a.indexOf('@') < 0).join(' | '); writeRow('Users', x); m++; });
+    if (m) usersChanged();
+    p.setProperty('LOGIN_LOG_SCRUBBED', nowStr() + ' · ' + n + ' lines' + (m ? ' · ' + m + ' other names' : ''));
   });
 }
 function requestCode(req) {
@@ -906,7 +912,8 @@ function verifyCode(req) {
   return withLock(() => {
     const rec = readTable('Codes').filter(x => x.email === email)[0];
     if (!rec || rec.expires < nowStr()) throw new Error("That code isn't right or has expired. Check the latest email, or request a new code.");
-    if (Number(rec.attempts) >= 5) throw new Error('Too many attempts — request a new code.');
+    // The same words as any wrong code: "Too many attempts" was only ever said for an address with a live code, i.e. someone on the team (23 Dec 2026)
+    if (Number(rec.attempts) >= 5) throw new Error("That code isn't right or has expired. Check the latest email, or request a new code.");
     if (rec.code_hash !== sha(code + '|' + email)) {
       rec.attempts = String(Number(rec.attempts) + 1); writeRow('Codes', rec);
       throw new Error("That code isn't right or has expired. Check the latest email, or request a new code.");
@@ -1168,7 +1175,10 @@ function submitEval(req) {
     if (status === 'edited' && wasYes) c.q13_unspent = 'Yes';
     // The form filled in after their booker already booked Day 1: the booking waits for an admin, like one made after it
     let waits = false;
-    if (c.q13_unspent === 'Yes' && !wasYes && c.outcome === 'Academy booked' && !c.admin_status) { c.admin_status = 'pending'; waits = true; }
+    // …and an approval given before they declared it doesn't cover it (23 Dec 2026: rated RED, booked, approved for the RED, and the
+    // evaluation then arrived with a "Yes": the flag read "approved by …" and nothing waited). Booked: it waits. Not booked: the decision is needed.
+    if (c.q13_unspent === 'Yes' && !wasYes && c.outcome === 'Academy booked' && (!c.admin_status || c.admin_status === 'approved')) { c.admin_status = 'pending'; waits = true; }
+    else if (c.q13_unspent === 'Yes' && !wasYes && c.admin_status === 'approved') c.admin_status = '';
     const pres = presenterAnswer(a);
     if (pres) { c.presented_by_id = pres.id; c.presented_by = pres.name; }
     if (status === 'new') c.eval_at = nowStr(); else c.eval_edited_at = nowStr();
@@ -1211,7 +1221,13 @@ function welcomeInfo(req) {
 function confirmAcademy(req) {
   const c = withLock(() => {
     const x = welcomeByToken(req.t);
-    if (!x.academy_confirmed_at) { x.academy_confirmed_at = nowStr(); writeRow('Candidates', x); log(null, 'academy_confirmed', x.id, ''); x._new = true; }
+    if (!x.academy_confirmed_at) {
+      // Not for someone who dropped out, was a no-show, or whose Day 1 has gone (23 Dec 2026: a no-show tapping the link two days
+      // later was told "You're locked in", and their booker got "✅ confirmed Day 1!"). As a booking's link says it (BOOK_GONE).
+      if (x.day1_status === 'dropped') throw new Error("This link isn't active. Message the person who booked you in.");
+      if (x.day1_status === 'no_show' || (x.academy_date && x.academy_date < todayStr())) throw new Error('That day has been and gone. Message the person who booked you in.');
+      x.academy_confirmed_at = nowStr(); writeRow('Candidates', x); log(null, 'academy_confirmed', x.id, ''); x._new = true;
+    }
     return x;
   });
   const b = c._new && c.booker_id ? userById(c.booker_id) : null;
@@ -1565,7 +1581,8 @@ function fixConviction(req, u) {
     c.q13_unspent = req.answer;
     let through = false;
     if (req.answer === 'No' && c.admin_status === 'pending' && c.rag !== 'R' && !truthy(c.repeat_block)) { c.admin_status = ''; through = c.outcome === 'Academy booked'; }
-    if (req.answer === 'Yes' && changed && c.outcome === 'Academy booked' && !c.admin_status) c.admin_status = 'pending';
+    if (req.answer === 'Yes' && changed && c.outcome === 'Academy booked' && (!c.admin_status || c.admin_status === 'approved')) c.admin_status = 'pending';  // an approval from before the "Yes" doesn't cover it
+    else if (req.answer === 'Yes' && changed && c.admin_status === 'approved') c.admin_status = '';
     writeRow('Candidates', c);
     if (changed) log(u, 'answer_fixed', c.id, 'convictions question');
     return { c: c, through: through };
@@ -1656,6 +1673,7 @@ function reassignBooker(req, u) {
     const c = getC(req.id);
     const picked = userById(req.booker_id);
     if (!picked) throw new Error('Booker not found');
+    if (!truthy(picked.active) && !isHyrreBooker(picked)) throw new Error(picked.name + ' no longer has access, so nothing new is credited to them.');  // nobody switched off is ever credited
     const b = creditTo(picked, c.attended_date);  // Rubal's and Satpal's are credited to Jess (CONFIG.CREDIT_TO)
     if (c.booker_id === b.id) return shape(c, u);
     // An appointment from the Indeed sessions stays with whoever those are credited to (Jess), whoever the candidate picked and
@@ -1879,6 +1897,7 @@ function saveUser(req, u) {
   if (isHyrreBooker(x)) throw new Error('Megan Hyrre comes with the Hyrre link: she can\'t be edited.');
   const email = String(x.email || '').trim().toLowerCase();
   if (!String(x.name || '').trim()) throw new Error('Name required');
+  if (/@/.test(String(x.name))) throw new Error('That looks like an email address. Put their name under Name and the address under Email.');  // names go to the public check-in page
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('That email doesn\'t look right.');
   if (['LINK', 'JUSS'].indexOf(x.company) < 0) throw new Error('Company must be LINK or JUSS');
   const roles = (x.roles || []).filter(r => ['admin', 'presenter', 'booker', 'availability'].indexOf(r) >= 0);
@@ -1908,9 +1927,11 @@ function saveUser(req, u) {
     if (inSettings.length) throw new Error(rec.name + ' is set up by that exact name for ' + inSettings.join(', ') + '. Changing it here would switch those off for them. Ask Angad to have the name changed in the app\'s settings first.');
     // A leaver's record is never turned into someone else's (5 Nov: Fiza's switched-off record was renamed to the new recruiter, which
     // put her name on every appointment Fiza booked, and the record stayed switched off). A typo fix (a near spelling) is fine.
-    if (rec && renamed && !truthy(rec.active) && !nameNear(rec.name, x.name) && !closeSpelling(rec.name, x.name) && readTable('Candidates').some(c => c.booker_id === rec.id))
+    // …with candidates or without (23 Dec 2026: a leaver with none could be renamed, and their phone, still logged in, was then the new person).
+    if (rec && renamed && !truthy(rec.active) && !nameNear(rec.name, x.name) && !closeSpelling(rec.name, x.name))
       throw new Error(rec.name + ' has left: their past weeks keep their name. To add someone new, use Add a person (an email they share with ' + rec.name.split(' ')[0] + ' moves across by itself).');
     if (rec && rec.id === u.id && (roles.indexOf('admin') < 0 || !x.active)) throw new Error("You can't remove your own admin access.");
+    const wasOn = !!rec && truthy(rec.active);
     if (!rec) rec = { id: uid(), created_at: nowStr() };
     if (x.aliases !== undefined) rec.aliases = checkAliases(x.aliases, rec, x.name, all);
     else rec.aliases = rec.aliases || '';
@@ -1919,6 +1940,7 @@ function saveUser(req, u) {
     if (holder) { holder.email = ''; writeRow('Users', holder); tookFrom = holder.name; log(u, 'user_save', '', holder.name + ': email moved to ' + rec.name + ' (switched off)'); }
     rec._row ? writeRow('Users', rec) : appendRow('Users', rec);
     usersChanged();
+    if (wasOn && !x.active) endSessions(rec.id);  // switched off: every phone of theirs is logged out for good, not just refused while they're off
     // Renamed: their candidates show the new name too
     if (renamed) readTable('Candidates').filter(c => c.booker_id === rec.id && c.booker_name !== rec.name).forEach(c => { c.booker_name = rec.name; writeRow('Candidates', c); });
     if (oldCo && oldCo !== rec.company) moved = bookerMovedCompany(rec);
@@ -2267,7 +2289,7 @@ function matchBooker(typed, day) {
 function checkAliases(list, rec, name, all) {
   const raw = Array.isArray(list) ? list.join('\n') : String(list || '');
   // An email address isn't a name (other names are shown on the public check-in page): dropped when the person is next saved
-  const out = aliasesOf({ aliases: raw }).filter(a => normName(a) !== normName(name) && a.indexOf('@') < 0);
+  const out = aliasesOf({ aliases: raw }).filter(a => normName(a) !== normName(name) && a.indexOf('@') < 0 && a.replace(/\D/g, '').length < 7);  // nor a phone number
   if (out.length > 30) throw new Error('That\'s a lot of other names: 30 at most.');
   out.forEach(a => {
     const k = normName(a);
@@ -2323,6 +2345,16 @@ function linkTypedBookings(b, u) {
   return n;
 }
 
+/** Someone switched off or deleted: their logins end (the Sessions rows go), so a phone of theirs can't come back to life if the
+ *  record is ever switched on again or reused (23 Dec 2026). Call with the lock held. */
+function endSessions(userId) {
+  try {
+    delete MEMO.Sessions;
+    const cache = CacheService.getScriptCache();
+    readTable('Sessions').filter(r => r.user_id === userId).forEach(r => cache.remove('s_' + r.token));  // the cache is keyed by the same hash
+    deleteWhere('Sessions', r => r.user_id === userId);
+  } catch (e) { console.error(e); }
+}
 /** Delete a user outright. If they still own candidates, switch them off instead (keeps pay history intact). */
 function deleteUser(req, u) {
   if (!isAdmin(u)) throw new Error('Admin only');
@@ -2333,6 +2365,7 @@ function deleteUser(req, u) {
     const rec = readTable('Users').filter(o => o.id === req.id)[0];
     if (!rec) throw new Error('User not found');
     const owns = readTable('Candidates').some(c => c.booker_id === rec.id);
+    endSessions(rec.id);
     if (owns) {
       rec.active = ''; writeRow('Users', rec); usersChanged();
       log(u, 'user_deactivate', '', rec.name + ' (has candidates)');
@@ -3394,6 +3427,10 @@ function markDay1(req, u) {
     // own starter dropped out or move them to Tuesday (30 Oct: a booker marked their starter "didn't continue" at 2 am)
     if (!isAdmin(u) && (['arrived', 'no_show', 'left', 'stayed'].indexOf(req.status) >= 0 || (req.status === '' && c.day1_status !== 'dropped')))
       throw new Error('Arrived, no-show and didn\'t continue are ticked by Jess or Rubal.');
+    // …and only before the day: once their Day 1 has come, dropping, moving or undoing is the admins' too (23 Dec 2026: the app hid
+    // those buttons for a booker from the day on, but the server still took them, over an admin's Arrived)
+    if (!isAdmin(u) && (c.academy_date <= todayStr() || c.day1_status === 'arrived' || c.day1_status === 'no_show'))
+      throw new Error('From their Day 1 on, changes are made by Jess or Rubal.');
     if (c.outcome !== 'Academy booked') throw new Error('They aren\'t booked onto the Academy.');
     // Came on Day 1 but didn't come back after it (Angad's Tuesday list, 27 Oct): still a Day 1 start, off availability. stayed = undo.
     if (req.status === 'left' || req.status === 'stayed') {
