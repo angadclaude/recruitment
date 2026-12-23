@@ -1,6 +1,6 @@
 // The 23 Dec 2026 fault hunt (Angad: "identify any faults in the app… Find faults, rectify them, and come back"): one check for
-// each thing found and fixed, so none comes back. Christmas closures (the one-tap day, the form's days, "sorry we missed you",
-// the Hyrre alert), a decision or an outcome sent twice, a Team save over a list read before the lock, half an emoji, a starter
+// each thing found and fixed, so none comes back. Christmas closures (the one-tap day, the form's days, "sorry we missed you";
+// the alerts themselves go as normal: his decision), a decision or an outcome sent twice, a Team save over a list read before the lock, half an emoji, a starter
 // added twice, an approval from before a conviction was declared, a leaver's record and logins, a booker's Day 1 changes from the
 // day on, a Day 1 link after the day, what the login says and logs. Both back ends.
 // Usage: node app/build.js && node app/dev/faults.js <screenshot-dir>   (JL_BACKEND=pg: on the Supabase back end)
@@ -203,7 +203,7 @@ const pushes = async () => (await getJson('/dev/pushes')).map(p => p.body.headin
   await post('/dev/props', { HYRRE_LAST: JSON.stringify({ at: '2026-12-22 15:46', approved: 1, added: 0, updated: 0, cancelled: 0, skipped: 0 }) });
   const late = async iso => { await setTime(iso); const n = (await pushes()).filter(t => /Hyrre's bookings didn't come in/.test(t)).length; await post('/dev/run', { fn: 'keepWarm' }); return (await pushes()).filter(t => /Hyrre's bookings didn't come in/.test(t)).length > n ? 1 : 0; };
   const lateDays = [await late('2026-12-24T09:20:00+00:00'), await late('2026-12-25T09:20:00+00:00'), await late('2026-12-28T09:20:00+00:00'), await late('2026-12-29T09:20:00+00:00')];
-  ok(lateDays.join() === '0,0,0,1', '"🤖 Hyrre\'s bookings didn\'t come in this morning" stays quiet on Christmas Eve, Christmas Day and Mon 28th, and goes as usual on Tue 29th');
+  ok(lateDays.join() === '1,1,1,1', 'alerts go as on any other day over Christmas (Angad, 23 Dec, asked whether to keep them quiet: "Let the app working as normal"): "🤖 Hyrre\'s bookings didn\'t come in this morning" on Christmas Eve, Christmas Day, Mon 28th and Tue 29th alike');
   await setTime('2026-12-23T11:00:00+00:00');
   await post('/dev/site', { rows: [
     { id: 9001, created_at: '2026-12-23T10:40:00Z', first_name: 'Asap', last_name: 'Web', phone: '07700900801', email: 'asap@example.com', visa_status: 'British citizen', preferred_day: 'As soon as possible', availability: 'Now', how_heard: 'Google', additional_notes: '' },

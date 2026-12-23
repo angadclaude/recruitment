@@ -4185,7 +4185,8 @@ function hyrreInfo() {
 /** A weekday with no pull by CONFIG.HYRRE.LATE: the booking team hears (once), so Megan's bookings never quietly go missing. */
 function maybeHyrreLate() {
   const now = nowStr(), today = now.slice(0, 10), hm = now.slice(11, 16), wd = weekday(today);
-  if (wd === 0 || wd === 6 || officeClosed(today) || hm < CONFIG.HYRRE.LATE || hm > '16:59') return;  // not on a day the office is closed (23 Dec 2026: it would have gone on Christmas Day)
+  // Every weekday, the closed days over Christmas included (Angad, 23 Dec 2026, asked whether to keep alerts quiet on them: "Let the app working as normal")
+  if (wd === 0 || wd === 6 || hm < CONFIG.HYRRE.LATE || hm > '16:59') return;
   const last = hyrreInfo(), p = PropertiesService.getScriptProperties();
   if (!last || String(last.at).slice(0, 10) === today) return;  // not set up yet, or it ran
   if (!claim('HYRRE_LATE', today)) return;  // claimed (and saved) before anything goes out
