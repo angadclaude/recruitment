@@ -75,8 +75,13 @@ const CONFIG = {
   BA_NUDGE_FROM: '08:00', BA_NUDGE_TO: '21:59',  // …only in these hours (one booked overnight is alerted at 08:00)
   BA_MORNING_TIME: '08:00',       // on the day: "🌅 Today 9:45am: N of yours", who's confirmed and who isn't
   BA_CHASE_TIME: '16:00',         // on the day: anyone who didn't come and still hasn't had "sorry we missed you" or a rebook
-  // Weekdays the office is shut: a BA can't book them, and their "sorry we missed you" offers the next open days
+  // Weekdays with no 1st appointments (his Christmas & New Year poster: 24, 25, 28, 31 Dec and 1 Jan). Nobody can book one: a BA
+  // from 17 Dec, the booking team and the Indeed sessions on his login from 23 Dec 2026 (Angad, with the poster: "You have my rules,
+  // which days to book, which not to book… make sure this is followed"). "Sorry we missed you" offers the next open days.
   CLOSED_DAYS: ['2026-12-24', '2026-12-25', '2026-12-28', '2026-12-31', '2027-01-01'],
+  // BA Academy's break (the same poster: last Academy Mon 14 Dec, "on break from 15 December to 3 January", it resumes Mon 4 Jan):
+  // no Day 1 is booked or moved into it
+  ACADEMY_BREAKS: [{ from: '2026-12-15', to: '2027-01-03' }],
   BOOK_LENGTH_MIN: 90,            // "done by 11:30" in the reminder: the slot time plus this (the long end of "approximately 60–90 minutes")
   // Who hosts the presentation, by first name (Angad, 12 Nov): "Rubal or Jess will be hosting and expecting you" in the reminder,
   // and "…will have your name ready at the door" on the link's preview card (app/build.js reads this line for the card)
@@ -1306,6 +1311,7 @@ function me(req, u) {
     welcomeFrom: isAdmin(u) ? welcomeFromInfo(u) : null,
     bookTeam: bookTeam(),
     bellTapFrom: CONFIG.BELL_TAP_FROM,  // from this week ending, a starter's campaign has to be tapped before they go on a bell sheet
+    academyBreaks: CONFIG.ACADEMY_BREAKS || [],  // no Day 1 inside one (the form's date starts after it)
     bookOwn: ownBook(u),  // a booker or presenter: their own Book Appts, only the bookings they made (17 Dec)
     bookView: bookView(u),  // named to see the Hyrre and Indeed appointments' status, not on the booking team (Satpal): Book Appts to look at only
     badges: canBadge(u),  // Day 1 → 🪪 Badges: the badge team only (Jess, Rubal, Renzy)
@@ -1416,6 +1422,9 @@ function saveOutcome(req, u) {
     if (walkedOut(c) && (!isAdmin(u) || req.outcome === 'Academy booked')) throw new Error(WALKED_OUT);
     if (req.outcome === 'Academy booked') {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(req.academy_date || '')) throw new Error('Pick the BA Academy Day 1 date.');
+      // Not into BA Academy's break (his poster, 23 Dec 2026): the date the form starts on was Mon 28 Dec, a day there is none
+      const brk = req.academy_date !== c.academy_date ? academyBreak(req.academy_date) : null;
+      if (brk) throw new Error(academyBreakMsg(brk));
     }
     c._wasBooked = c.outcome === 'Academy booked' && c.admin_status !== 'pending';
     const newDate = req.outcome === 'Academy booked' ? req.academy_date : '';
@@ -3448,6 +3457,7 @@ function markDay1(req, u) {
     if (move) {
       const from = c.academy_date, to = addDays(from, req.status === 'next_day' ? 1 : -1);
       if (to < todayStr()) throw new Error('That day has already gone.');
+      if (academyBreak(to)) throw new Error(academyBreakMsg(academyBreak(to)));
       c.academy_date = to; c.day1_status = ''; c.day1_by = ''; c.day1_at = '';
       writeRow('Candidates', c);
       log(u, 'day1_moved', c.id, from + ' → ' + to);
@@ -3731,7 +3741,7 @@ function saveBooking(req, u) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < today) throw new Error('Pick the day of their presentation.');
   if (weekday(day) === 0 || weekday(day) === 6) throw new Error('Presentations are Monday to Friday.');
   if (day > addDays(today, 60)) throw new Error('That\'s more than 2 months away.');
-  if (!canBook(u) && officeClosed(day)) throw new Error('The office is closed on ' + longDate(day) + '. Pick another day.');
+  if (officeClosed(day)) throw new Error('The office is closed on ' + longDate(day) + '. Pick another day.');  // everyone: the booking team and the Indeed sessions too (23 Dec 2026)
   const source = BOOK_SOURCES.indexOf(f.source) >= 0 ? f.source : BOOK_SOURCES[0];
   const notes = String(f.notes || '').trim().slice(0, 300);
   return withLock(() => {
@@ -3828,6 +3838,9 @@ function baAccountFor(id, s) {
   return had ? had.account : a;
 }
 function officeClosed(day) { return (CONFIG.CLOSED_DAYS || []).indexOf(day) >= 0; }
+/** BA Academy's break that a day falls in (CONFIG.ACADEMY_BREAKS), else null; and what to say when a Day 1 is asked for inside one. */
+function academyBreak(day) { return (CONFIG.ACADEMY_BREAKS || []).filter(b => day >= b.from && day <= b.to)[0] || null; }
+function academyBreakMsg(b) { return 'BA Academy is on a break from ' + longDate(b.from) + ' to ' + longDate(b.to) + '. Day 1s start again on ' + longDate(addDays(b.to, 1)) + '.'; }
 /** act: sent (kind confirm · remind · missed, via whatsapp · sms) · yes (they replied YES) · cancel. */
 function bookingAction(req, u) {
   if (!bookAny(u)) throw new Error('Only the booking team can do that.');

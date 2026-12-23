@@ -205,6 +205,24 @@ const pushes = async () => (await getJson('/dev/pushes')).map(p => p.body.headin
   const lateDays = [await late('2026-12-24T09:20:00+00:00'), await late('2026-12-25T09:20:00+00:00'), await late('2026-12-28T09:20:00+00:00'), await late('2026-12-29T09:20:00+00:00')];
   ok(lateDays.join() === '1,1,1,1', 'alerts go as on any other day over Christmas (Angad, 23 Dec, asked whether to keep them quiet: "Let the app working as normal"): "🤖 Hyrre\'s bookings didn\'t come in this morning" on Christmas Eve, Christmas Day, Mon 28th and Tue 29th alike');
   await setTime('2026-12-23T11:00:00+00:00');
+  // His Christmas & New Year poster (23 Dec: "You have my rules, which days to book, which not to book… make sure this is followed")
+  const shut = [];
+  for (const d of ['2026-12-24', '2026-12-25', '2026-12-28', '2026-12-31', '2027-01-01']) shut.push((await call(admin, 'saveBooking', { booking: { first_name: 'Shut', last_name: 'Day', mobile: '07700900810', slot_date: d, source: 'Indeed' } })).error || 'BOOKED ' + d);
+  const open29 = await call(admin, 'saveBooking', { booking: { first_name: 'Open', last_name: 'Day', mobile: '07700900811', slot_date: '2026-12-29', source: 'Indeed' } });
+  ok(shut.every(e => /^The office is closed on .+\. Pick another day\.$/.test(e)) && shut[0] === 'The office is closed on Thursday 24th December. Pick another day.' && open29.ok,
+    'no 1st appointment on 24, 25, 28, 31 Dec or 1 Jan for anyone, the booking team and his own login included ("' + shut[0] + '"); Tue 29 Dec books as normal');
+  r = await call(admin, 'saveBooking', { booking: { id: open29.data.id, first_name: 'Open', last_name: 'Day', mobile: '07700900811', slot_date: '2026-12-31', source: 'Indeed' } });
+  ok(!r.ok && /closed on Thursday 31st December/.test(r.error), 'nor can a booking be moved onto one');
+  const kay = (await come('Kay', nina)).id, leo = (await come('Leo', nina)).id;
+  const inBreak = [];
+  for (const d of ['2026-12-28', '2026-12-29', '2027-01-03']) inBreak.push((await call(ninaT, 'saveOutcome', { id: kay, outcome: 'Academy booked', academy_date: d, outcome_notes: '' })).error || 'BOOKED ' + d);
+  const jan4 = await call(ninaT, 'saveOutcome', { id: kay, outcome: 'Academy booked', academy_date: '2027-01-04', outcome_notes: '' });
+  ok(inBreak.every(e => e === 'BA Academy is on a break from Tuesday 15th December to Sunday 3rd January. Day 1s start again on Monday 4th January.') && jan4.ok && jan4.data.academy_date === '2027-01-04',
+    'no Day 1 inside BA Academy\'s break (15 Dec to 3 Jan): "' + inBreak[0] + '"; Mon 4 Jan books');
+  await setTime('2027-01-02T11:00:00+00:00');
+  r = await call(ninaT, 'markDay1', { id: kay, status: 'prev_day', from: '2027-01-04' });
+  ok(!r.ok && /on a break/.test(r.error) && (await row(kay)).academy_date === '2027-01-04', 'and a Day 1 can\'t be moved back into it');
+  await setTime('2026-12-23T11:00:00+00:00');
   await post('/dev/site', { rows: [
     { id: 9001, created_at: '2026-12-23T10:40:00Z', first_name: 'Asap', last_name: 'Web', phone: '07700900801', email: 'asap@example.com', visa_status: 'British citizen', preferred_day: 'As soon as possible', availability: 'Now', how_heard: 'Google', additional_notes: '' },
     { id: 9002, created_at: '2026-12-23T10:41:00Z', first_name: 'Thurs', last_name: 'Web', phone: '07700900802', email: 'thurs@example.com', visa_status: 'British citizen', preferred_day: 'Thursday', availability: 'Now', how_heard: 'Google', additional_notes: '' },
@@ -222,14 +240,32 @@ const pushes = async () => (await getJson('/dev/pushes')).map(p => p.body.headin
   await p.screenshot({ path: path.join(SHOTS, 'faults-web.png') });
   await p.click('#bookNew'); await p.waitForSelector('#bkdays .chip');
   const chipsTxt = await p.$$eval('#bkdays .chip[data-day]', l => l.map(b => b.dataset.day));
-  ok(chipsTxt.join() === '2026-12-29,2026-12-30,2027-01-04,2027-01-05,2027-01-06' && !!(await p.$('#bklater')), 'the booking form\'s five days skip every closed day for the booking team too (' + chipsTxt.map(d => d.slice(5)).join(', ') + '); "Later date…" is still there');
+  ok(chipsTxt.join() === '2026-12-29,2026-12-30,2027-01-04,2027-01-05,2027-01-06', 'the booking form\'s five days skip every closed day for the booking team too (' + chipsTxt.map(d => d.slice(5)).join(', ') + ')');
+  await p.fill('#bkfn', 'Later'); await p.fill('#bkmob', '07700900812');
+  await p.click('#bklater'); await p.fill('#bkdate', '2026-12-24'); await p.dispatchEvent('#bkdate', 'change');
+  await p.click('#bksave'); await p.waitForFunction(() => /closed/.test((document.querySelector('#bkerr') || {}).textContent || ''));
+  ok((await p.textContent('#bkerr')).trim() === 'The office is closed on Thursday 24th December. Pick another day.' && Number(await ev("readTable('Bookings').filter(b => b.first_name === 'Later').length")) === 0,
+    'and "Later date…" refuses one too: "' + (await p.textContent('#bkerr')).trim() + '"');
   await p.screenshot({ path: path.join(SHOTS, 'faults-form.png') });
   await p.click('#bkdone');
+  await p.click('#bknext'); await p.waitForSelector('.bkshut');
+  const shutTxt = (await p.textContent('.bkshut')).replace(/\s+/g, ' ').trim();
+  ok(shutTxt === '🚫 The office is closed on Thursday 24th December: no 1st appointments.', 'Book Appts says so on a closed day\'s own page: "' + shutTxt + '"');
+  await p.click('#bkprev'); await p.waitForSelector('a[data-kind="missed"]');
   const missedMsg = async pg => { await pg.waitForSelector('a[data-kind="missed"][data-via="whatsapp"]', { timeout: 15000 }); return decodeURIComponent((await pg.getAttribute('a[data-kind="missed"][data-via="whatsapp"]', 'href')).split('text=')[1] || ''); };
   const m1 = await missedMsg(p);
   ok(/You can come in and \*meet the team\* on \*Tuesday 29th December\* or \*Wednesday 30th December\* at \*10:00 AM\*\./.test(m1) && !/Monday to Friday/.test(m1) && /^Hey Mia! 👋\n\nWe missed you today 😕/.test(m1),
     '"Sorry we missed you" on Wed 23 Dec names the next two open days ("on Tuesday 29th December or Wednesday 30th December at 10:00 AM"), not "Monday to Friday"');
   await p.screenshot({ path: path.join(SHOTS, 'faults-missed.png') });
+  await setTime('2026-12-23T11:30:00+00:00');
+  const p3 = await ctx.newPage();
+  await p3.goto(APP + '?c=' + leo); await p3.waitForSelector('#saveout');
+  await p3.click('[data-name="outcome"] [data-v="Academy booked"]');
+  ok((await p3.inputValue('#adate')) === '2027-01-04', 'the Day 1 date a form starts on, on Wed 23 Dec, is Mon 4 Jan (it was Mon 28 Dec, in the break)');
+  await p3.fill('#adate', '2026-12-28'); await p3.click('#saveout');
+  await p3.waitForFunction(() => /on a break/.test((document.querySelector('#oerr') || {}).textContent || ''));
+  ok(/BA Academy is on a break from Tuesday 15th December to Sunday 3rd January\. Day 1s start again on Monday 4th January\./.test(await p3.textContent('#oerr')) && !(await row(leo)).outcome, 'and typing Mon 28 Dec is refused on the spot, nothing saved');
+  await p3.close();
   await setTime('2027-01-05T11:00:00+00:00');
   await api(admin, 'saveBooking', { booking: { first_name: 'Jan', last_name: 'Missed', mobile: '07700900804', slot_date: '2027-01-06', source: 'Indeed' } });
   await setTime('2027-01-06T11:00:00+00:00');

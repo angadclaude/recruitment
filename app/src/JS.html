@@ -159,6 +159,15 @@ function fmt(ymd) { if (!ymd) return ''; const d = D(ymd); return DAYS[d.getUTCD
 function fmtLong(ymd) { const d = D(ymd); return DAYS_LONG[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MONTHS_LONG[d.getUTCMonth()]; }
 function fmtTs(ts) { return ts ? fmt(ts.slice(0, 10)) + ' ' + ts.slice(11, 16) : ''; }
 function nextMonday(ymd) { const w = D(ymd).getUTCDay(); return addDays(ymd, w === 1 ? 7 : (8 - w) % 7 || 7); }
+/** BA Academy's break a day falls in (the server's CONFIG.ACADEMY_BREAKS, his Christmas poster), and the Day 1 a form starts on:
+ *  next Monday, or the first Monday once a break is over (23 Dec 2026: it started on Mon 28 Dec, when there's no Academy). */
+function academyBreak(ymd) { return ((S.me && S.me.academyBreaks) || []).filter(b => ymd >= b.from && ymd <= b.to)[0] || null; }
+function academyBreakMsg(b) { return 'BA Academy is on a break from ' + fmtOrd(b.from) + ' to ' + fmtOrd(b.to) + '. Day 1s start again on ' + fmtOrd(addDays(b.to, 1)) + '.'; }
+function day1Default() {
+  let d = nextMonday(S.me.today);
+  for (let b = academyBreak(d), i = 0; b && i < 10; b = academyBreak(d), i++) { d = addDays(b.to, 1); if (D(d).getUTCDay() !== 1) d = nextMonday(d); }
+  return d;
+}
 
 // ───────────── shared form bits ─────────────
 /** opts: values, or [value, label] pairs. */
@@ -4122,10 +4131,13 @@ function bookDayHtml(day) {
   const nav = '<div class="seg-nav bknav"><div class="lbl"><span>' + lbl + ' · ' + h(fmt12(cfg.time)) + '</span><b>' + h(fmtLong(day)) + '</b></div>' +
     '<button class="iconbtn" id="bkprev" aria-label="Previous day"' + (prev < r.from ? ' disabled' : '') + '>‹</button>' +
     '<button class="iconbtn" id="bknext" aria-label="Next day"' + (next > r.to ? ' disabled' : '') + '>›</button></div>';
-  if (!l.length) return nav + bookPdfBtn(weekEndingOf(day)) + empty('📅', 'Nobody booked for ' + h(fmtLong(day)) + (after ? '.' : ' yet.')) + bas;
+  // A day the office is closed (his Christmas poster): said on the day's own page, and anyone on it (Hyrre can still put someone there) needs moving
+  const shut = bookClosed(day) ? '<div class="flag red bkshut">🚫 <b>The office is closed on ' + h(fmtOrd(day)) + ':</b> no 1st appointments.' +
+    (l.length ? ' Move ' + (l.length === 1 ? 'this one' : 'these ' + l.length) + ' to an open day.' : '') + '</div>' : '';
+  if (!l.length) return nav + shut + bookPdfBtn(weekEndingOf(day)) + empty('📅', bookClosed(day) ? 'Nobody booked for ' + h(fmtLong(day)) + ', as it should be.' : 'Nobody booked for ' + h(fmtLong(day)) + (after ? '.' : ' yet.')) + bas;
   const unconfOf = x => bookOrder(x).due.filter(b => !bookOk(b)).length, unsentOf = x => bookOrder(x).due.filter(b => !b.confirm_at && !bookHy(b)).length;
   const unconf = unconfOf(l), unsent = unsentOf(l), pct = bookShowUp;
-  return nav + bookPdfBtn(weekEndingOf(day)) + (after ? kpis([[l.length, 'Booked'], [o.came.length, 'Came'], [o.missed.length, 'Didn\'t come', o.missed.length > 0], [pct(l), 'Show-up']]) +
+  return nav + shut + bookPdfBtn(weekEndingOf(day)) + (after ? kpis([[l.length, 'Booked'], [o.came.length, 'Came'], [o.missed.length, 'Didn\'t come', o.missed.length > 0], [pct(l), 'Show-up']]) +
         bookSplit(l, [['Booked', x => x.length], ['Came', x => bookOrder(x).came.length], ['Didn\'t come', x => bookOrder(x).missed.length], ['Show-up', pct]])
       : kpis([[l.length, 'Booked'], [l.filter(bookOk).length, 'Confirmed'], [unconf, 'Not confirmed', unconf > 0], [unsent, 'Not sent', unsent > 0]]) +
         bookSplit(l, [['Booked', x => x.length], ['Confirmed', x => x.filter(bookOk).length], ['Not confirmed', unconfOf], ['Not sent', unsentOf]])) +
@@ -4232,7 +4244,7 @@ function bookSheetOpen(label, html) {
 function bookForm(pre, mode) {
   const cfg = bookCfg(), today = S.me.today, now = londonNow().slice(11, 16), days = [];
   const ba = (mode === 'edit' || mode === 'rebook') ? bookBA(pre) : ownBook();  // a BA's own (17 Dec): the Indeed account, no closed days
-  for (let d = today; days.length < 5; d = addDays(d, 1)) { const w = D(d).getUTCDay(); if (w > 0 && w < 6 && (d > today || now < cfg.time) && !bookClosed(d)) days.push(d); }  // no closed days as a chip, for anyone (23 Dec: three of the five were Christmas Eve, Christmas Day and the 28th); the booking team can still pick one under "Later date…"
+  for (let d = today; days.length < 5; d = addDays(d, 1)) { const w = D(d).getUTCDay(); if (w > 0 && w < 6 && (d > today || now < cfg.time) && !bookClosed(d)) days.push(d); }  // no closed days as a chip, for anyone (23 Dec: three of the five were Christmas Eve, Christmas Day and the 28th); and nobody can pick one under "Later date…" either (his poster)"
   const sel = mode === 'edit' ? pre.slot_date : '', later = !!sel && days.indexOf(sel) < 0, hyRe = mode === 'rebook' && bookFromHyrre(pre);
   const ownSrc = mode === 'edit' && !!pre.source && cfg.sources.indexOf(pre.source) < 0;  // "Hirematic" (Megan's): not one of the chips, so it stays as it is
   const dayChip = d => '<button type="button" class="chip' + (d === sel ? ' on' : '') + '" data-day="' + d + '">' + DAYS[D(d).getUTCDay()] + ' ' + D(d).getUTCDate() + ' ' + MONTHS[D(d).getUTCMonth()] + '</button>';
@@ -4283,6 +4295,7 @@ function bookForm(pre, mode) {
     if (!f.slot_date) return showErr(err, 'Pick the day of their presentation.');
     if (f.slot_date < today) return showErr(err, 'That day has already gone.');
     const w = D(f.slot_date).getUTCDay(); if (w === 0 || w === 6) return showErr(err, 'Presentations are Monday to Friday.');
+    if (bookClosed(f.slot_date)) return showErr(err, 'The office is closed on ' + fmtOrd(f.slot_date) + '. Pick another day.');  // nobody books a closed day (his poster, 23 Dec)
     showErr(err, '');
     const btn = box.querySelector('#bksave'); busy(btn, true, 'Booking…');
     call('saveBooking', { booking: f }).then(b => {
@@ -6044,6 +6057,7 @@ function submitOutcome(c, payload, errEl) {
   if (!payload.outcome) { showErr(errEl, 'Choose an outcome.'); return false; }
   if (wantsCb(payload.outcome) && !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(payload.callback_at || '')) { showErr(errEl, 'When did they ask us to call back? Pick a time.'); return false; }
   if (payload.outcome === 'Academy booked' && !/^\d{4}-\d{2}-\d{2}$/.test(payload.academy_date)) { showErr(errEl, 'Pick the BA Academy Day 1 date.'); return false; }
+  if (payload.outcome === 'Academy booked' && payload.academy_date !== c.academy_date && academyBreak(payload.academy_date)) { showErr(errEl, academyBreakMsg(academyBreak(payload.academy_date))); return false; }
   if (payload.outcome === 'Academy booked' && isAdmin() && c.admin_check && !window.confirm('⛔ ' + c.first_name + ' declared an unspent conviction: the client won\'t badge them.\n\nBook Day 1 anyway? That counts as your approval.')) return false;
   const acad = payload.outcome === 'Academy booked' ? payload.academy_date : '';
   const now = londonNow();
@@ -6077,7 +6091,7 @@ function outcomeSheet(id, preset) {
   back.innerHTML = '<div class="sheet" role="dialog" aria-label="Log the call outcome"><div class="grab"></div>' +
     '<div class="sheet-h">' + avatar(c) + '<div style="min-width:0"><div class="label muted">Log the call · ' + h(c.full_name) + '</div><div class="display">How did it go?</div></div></div>' +
     '<div id="sh">' + chips('outcome', S.me.outcomes, sel, true) +
-    '<div id="sacad"' + (sel === 'Academy booked' ? '' : ' hidden') + '><label class="q">BA Academy Day 1 date</label><input type="date" id="sadate" value="' + h(c.academy_date || nextMonday(S.me.today)) + '"></div>' +
+    '<div id="sacad"' + (sel === 'Academy booked' ? '' : ' hidden') + '><label class="q">BA Academy Day 1 date</label><input type="date" id="sadate" value="' + h(c.academy_date || day1Default()) + '"></div>' +
     '<div id="scbk"' + (wantsCb(sel) ? '' : ' hidden') + '>' + cbPicker(c) + '</div>' +
     '<label class="q">Notes from the call</label><textarea id="sonotes" class="short" placeholder="Anything the team should know">' + h(c.outcome_notes) + '</textarea>' +
     '<div id="soerr"></div><button class="btn block" id="sosave" style="margin-top:14px">Save outcome</button>' +
@@ -6280,7 +6294,7 @@ function renderCandidate(c, quiet) {
       (c.q12_bdp_why ? qa(Q('q12_bdp_why'), c.q12_bdp_why) : '') +
       (isAdmin() ? qa(Q('q13_unspent') + ' (admin only)', c.q13_unspent) : '') + qa(Q('q14_questions'), c.q14_questions)
     : '<p class="muted">' + (c.non_qual ? 'Non-qualifier: no evaluation form.' : 'Not submitted yet.') + '</p>';
-  const academyDefault = c.academy_date || nextMonday(S.me.today);
+  const academyDefault = c.academy_date || day1Default();
   const offerReady = c.outcome === 'Academy booked' && c.admin_status !== 'pending' && c.admin_status !== 'rejected' && c.day1_status !== 'dropped';
   const waMain = canOutcome && offerReady ? msgUrl(c, msgAcademy(c)) : canThank() ? msgUrl(c, msgThanks(c)) : msgUrl(c, '');
 
