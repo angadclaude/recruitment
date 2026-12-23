@@ -1403,6 +1403,12 @@ function saveOutcome(req, u) {
     }
     c._wasBooked = c.outcome === 'Academy booked' && c.admin_status !== 'pending';
     const newDate = req.outcome === 'Academy booked' ? req.academy_date : '';
+    // The same save again inside two minutes (a double tap, or the phone asking twice after a slow or lost answer): nothing new for the
+    // call log or the Log (23 Dec 2026: each one added a second "No answer" line; live, two "Thinking it over" in the same minute)
+    const le = (() => { try { const l = JSON.parse(c.outcome_log || '[]'); return Array.isArray(l) ? l[l.length - 1] : null; } catch (x) { return null; } })();
+    if (le && le.by === u.name && le.o === req.outcome && c.outcome === req.outcome && (le.d || '') === newDate &&
+        (le.cb || '') === (wantsCallback(req.outcome) ? String(req.callback_at || '') : '') &&
+        (le.n || '') === String(req.outcome_notes || '').slice(0, 2000).slice(0, 300) && Math.abs(minsBetween(le.at, nowStr())) <= 2) return { c: c, again: true };
     if (newDate !== c.academy_date) { c.academy_confirmed_at = ''; c.day1_status = ''; c.day1_by = ''; c.day1_at = ''; c.day1_left_at = ''; c.day1_left_by = ''; }  // new date (e.g. rebooking a no-show) → confirm + mark again
     c.outcome = req.outcome;
     c.academy_date = newDate;
@@ -1431,6 +1437,7 @@ function saveOutcome(req, u) {
     return { c: c, alert: c.admin_status === 'pending' && !wasPending, starter: c.outcome === 'Academy booked' && c.admin_status !== 'pending' && !wasBooked };
   });
   const c = res.c;
+  if (res.again) return shape(c, u);
   if (res.starter) newStarterAlert(c);
   log(u, 'outcome', c.id, c.outcome + (c.outcome_late ? ' LATE' : ''));
   if (res.alert) {
@@ -1464,6 +1471,9 @@ function adminDecision(req, u) {
   const c = withLock(() => {
     const c = getC(req.id);
     if (['approved', 'rejected'].indexOf(req.decision) < 0) throw new Error('Bad decision');
+    // The same decision again (a second tap, or the phone asking twice after a slow answer): nothing new to log, alert or undo
+    // (23 Dec 2026: Decline twice left two "Declined by admin" lines, and Undo took only one off: "undone", and still Not suitable)
+    if (c.admin_status === req.decision && (req.decision === 'approved' || c.outcome === 'Not suitable')) { c._again = true; return c; }
     c.admin_status = req.decision; c.admin_note = String(req.note || '').slice(0, 500);
     c.admin_by = u.name; c.admin_at = nowStr();
     if (c.q13_unspent === 'Yes') c.admin_note_private = 'TRUE';  // decided on a declared conviction: the notes are the admins' for good, whatever is corrected or decided later (shape)
@@ -1477,7 +1487,7 @@ function adminDecision(req, u) {
     log(u, 'admin_' + req.decision, c.id, c.admin_note ? 'with a note' : '');  // the note stays on them (trimmed at 12 weeks), not in the Log
     return c;
   });
-  if (req.decision === 'approved' && onboardable(c)) newStarterAlert(c);  // approved = a new starter to onboard
+  if (req.decision === 'approved' && onboardable(c) && !c._again) newStarterAlert(c);  // approved = a new starter to onboard
   return shape(c, u);
 }
 
@@ -1494,15 +1504,17 @@ function adminUndo(req, u) {
     const isDecline = last.o === 'Not suitable' && last.at === c.admin_at && /^(Declined by admin|Academy booking rejected)/.test(last.n || '');
     if (c.admin_status !== 'rejected' || c.outcome !== 'Not suitable' || !isDecline)
       throw new Error('Something has been logged since the decline, so it can\'t be undone here. Update the outcome instead.');
-    const was = l[l.length - 2];  // the response before the decline, if there was one
-    l.pop();
+    const declineLine = e => !!e && e.o === 'Not suitable' && /^(Declined by admin|Academy booking rejected)/.test(e.n || '');
+    let firstAt = c.admin_at;
+    while (l.length && declineLine(l[l.length - 1])) firstAt = l.pop().at || firstAt;  // every decline line at the end, should it have been logged twice
+    const was = l[l.length - 1];  // the response before the decline, if there was one
     c.outcome_log = l.length ? JSON.stringify(l) : '';
     if (was) {
       c.outcome = was.o || ''; c.academy_date = was.d || '';
       c.callback_at = wantsCallback(c.outcome) ? was.cb || '' : '';
     } else {
       c.outcome = ''; c.academy_date = ''; c.callback_at = '';
-      if (c.outcome_at === c.admin_at) { c.outcome_at = ''; c.outcome_by = ''; c.outcome_late = ''; }  // the decline was their only outcome
+      if (c.outcome_at >= firstAt) { c.outcome_at = ''; c.outcome_by = ''; c.outcome_late = ''; }  // the decline was their only outcome
     }
     c.admin_status = c.outcome === 'Academy booked' ? 'pending' : '';  // a booking it rejected waits again; otherwise the decision is needed again
     c.admin_by = ''; c.admin_at = ''; c.admin_note = '';
@@ -1875,6 +1887,7 @@ function saveUser(req, u) {
   const isNew = !x.id;
   let oldEmail = '', moved = 0, tookFrom = '';
   const saved = withLock(() => {
+    delete MEMO.Users;  // read fresh now the lock is held: the copy from before it can be a row out once someone's been deleted meanwhile (23 Dec 2026: the save then landed on the next person's record)
     const all = readTable('Users');
     // Someone who left still holding the email (5 Nov: the shared recruitment mailbox was Fiza's; Christie took it over, and "Add a
     // person" said "already used"): it moves to the new person. Someone with access keeps theirs.
@@ -2301,6 +2314,7 @@ function linkTypedBookings(b, u) {
   };
   if (!readTable('Candidates').some(match)) return 0;
   const n = withLock(() => {
+    delete MEMO.Candidates;  // fresh, now the lock is held
     const rows = readTable('Candidates').filter(match);
     rows.forEach(c => { const to = creditTo(b, c.attended_date); c.booker_id = to.id; c.booker_name = to.name; c.company = b.company; writeRow('Candidates', c); });
     return rows.length;
@@ -2445,8 +2459,14 @@ function addStarter(req, u) {
   if (['LINK', 'JUSS'].indexOf(req.company) < 0 || (req.campaign === 'TMM' && req.company !== 'JUSS')) throw new Error('HelloFresh, Fundraising or Modern Milkman?');
   const we = weekEnding(/^\d{4}-\d\d-\d\d$/.test(req.weekEnding || '') ? req.weekEnding : todayStr()), coach = req.coach_id ? userById(req.coach_id) : null;
   const day1 = /^\d{4}-\d\d-\d\d$/.test(req.day1_date || '') && weekEnding(req.day1_date) === we ? req.day1_date : addDays(we, -6);
-  const r = withLock(() => appendRow('Availability', { id: uid(), created_at: nowStr(), week_ending: we, candidate_id: '', day1_date: day1, full_name: name, mobile: mobile,
-    company: req.company, campaign: req.campaign === 'TMM' ? 'TMM' : req.company === 'JUSS' ? 'HF' : 'FR', coach_id: coach ? coach.id : '', coach_name: coach ? coach.name : '', driver: '', w1: AV_BLANK, w2: AV_BLANK, notes: '', updated_at: nowStr(), updated_by: u.name }));
+  const r = withLock(() => {
+    // Already on this week's list (a second tap, or the same request sent twice after a slow answer): never the same starter twice
+    delete MEMO.Availability;
+    if (readTable('Availability').some(a => a.week_ending === we && !a.removed_at && normName(a.full_name) === normName(name)))
+      throw new Error(name + ' is already on this week\'s list.');
+    return appendRow('Availability', { id: uid(), created_at: nowStr(), week_ending: we, candidate_id: '', day1_date: day1, full_name: name, mobile: mobile,
+    company: req.company, campaign: req.campaign === 'TMM' ? 'TMM' : req.company === 'JUSS' ? 'HF' : 'FR', coach_id: coach ? coach.id : '', coach_name: coach ? coach.name : '', driver: '', w1: AV_BLANK, w2: AV_BLANK, notes: '', updated_at: nowStr(), updated_by: u.name });
+  });
   log(u, 'availability_add', '', name + ' (w/e ' + we + ')');
   return availRows(we).filter(x => x.id === r.id)[0];
 }
@@ -2617,6 +2637,7 @@ function trimHdPhotos() {
   const before = addDays(weekEnding(today), -7 * PHOTO_HD_WEEKS);
   return withLock(() => {
     const p = PropertiesService.getScriptProperties();
+    delete MEMO.Availability;  // fresh, now the lock is held
     const old = readTable('Availability').filter(a => truthy(a.photo_hd) && a.week_ending && a.week_ending < before);
     old.forEach(a => { p.deleteProperty(photoHdKey(a.id)); a.photo_hd = ''; writeRow('Availability', a); });
     if (old.length) log({ name: 'App' }, 'photos_trimmed', '', old.length + ' full-size photo' + (old.length === 1 ? '' : 's') + ' over ' + PHOTO_HD_WEEKS + ' weeks old (the small copies stay)');
@@ -3584,6 +3605,7 @@ function nameNear(a, b) {
  *  pull). The booking becomes came and the check-in points at it; who booked the check-in never changes (Angad, 27 Oct).
  *  From the 10:30 "didn't come" and every Hyrre pull, for the days in the window. */
 function linkLateCheckins(from, to) {
+  delete MEMO.Bookings; delete MEMO.Candidates;  // always called with the lock held: read both fresh, so a rating or a CONFIRM saved a moment ago isn't written back over (23 Dec 2026)
   const open = readTable('Bookings').filter(b => b.status === 'booked' && b.slot_date >= from && b.slot_date <= to);
   if (!open.length) return 0;
   const days = {}; open.forEach(b => { days[b.slot_date] = true; });
@@ -4126,7 +4148,7 @@ function hyrreInfo() {
 /** A weekday with no pull by CONFIG.HYRRE.LATE: the booking team hears (once), so Megan's bookings never quietly go missing. */
 function maybeHyrreLate() {
   const now = nowStr(), today = now.slice(0, 10), hm = now.slice(11, 16), wd = weekday(today);
-  if (wd === 0 || wd === 6 || hm < CONFIG.HYRRE.LATE || hm > '16:59') return;
+  if (wd === 0 || wd === 6 || officeClosed(today) || hm < CONFIG.HYRRE.LATE || hm > '16:59') return;  // not on a day the office is closed (23 Dec 2026: it would have gone on Christmas Day)
   const last = hyrreInfo(), p = PropertiesService.getScriptProperties();
   if (!last || String(last.at).slice(0, 10) === today) return;  // not set up yet, or it ran
   if (!claim('HYRRE_LATE', today)) return;  // claimed (and saved) before anything goes out
@@ -4572,11 +4594,13 @@ function onboardSend(req, u) {
   const m = onboardEmail(c, s, pick), brand = ONBOARD[brandCo(c, pick)].brand;
   const opts = { htmlBody: m.html, name: s.name + ' | ' + brand };
   if (s.email !== scriptEmail()) opts.from = s.email;
-  GmailApp.sendEmail(m.to, m.subject, m.text, opts);
   return withLock(() => {
     const x = getC(req.id);
     x.onboard_email_at = nowStr(); x.onboard_email_by = u.name;
     writeRow('Candidates', x);
+    // Sent once it's recorded, with the lock held (23 Dec 2026: sent before the lock, a busy moment answered "Trying again…" with the
+    // email already on its way and nothing recorded, so the second tap sent it twice)
+    GmailApp.sendEmail(m.to, m.subject, m.text, opts);
     log(u, 'welcome_email', x.id, 'from ' + s.email);  // their address stays on the candidate only (GDPR)
     return shape(x, u);
   });

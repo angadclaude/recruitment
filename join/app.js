@@ -1,4 +1,4 @@
-window.APP_VERSION = '385d7aa7';
+window.APP_VERSION = '2827a8e4';
 
 (function () {
 'use strict';
@@ -3772,6 +3772,8 @@ function ampm(hm) { return fmt12(hm).replace(' AM', 'am').replace(' PM', 'pm'); 
  *  pin, a LINK BA's LINK Marketing's, "that is okay"). A BA's booking is always in their own company. */
 function bookMaps(b) { return OFFICES[bookCo(b)].maps; }
 function bookClosed(ymd) { return (bookCfg().closed || []).indexOf(ymd) >= 0; }
+/** One of the next five weekdays is a day the office is closed: "Monday to Friday" would be untrue in a message. */
+function bookClosedSoon() { let n = 0; for (let d = addDays(S.me.today, 1); n < 5; d = addDays(d, 1)) { const w = D(d).getUTCDay(); if (w > 0 && w < 6) { n++; if (bookClosed(d)) return true; } } return false; }
 /** The next n weekdays the office is open, from tomorrow (a BA's "sorry we missed you": not "Monday to Friday" over Christmas). */
 function bookOpenDays(n) { const out = []; for (let d = addDays(S.me.today, 1); out.length < n; d = addDays(d, 1)) { const w = D(d).getUTCDay(); if (w > 0 && w < 6 && !bookClosed(d)) out.push(d); } return out; }
 /** Booked in Hyrre (Megan, or by hand there): approved there, Hyrre sends their confirmation; ours is only the reminder (30 Oct). */
@@ -3943,7 +3945,9 @@ function msgBookMissed(b) {
   return 'Hey ' + b.first_name + '! 👋\n\n' +
     'We missed you ' + (b.slot_date === S.me.today ? 'today' : 'on ' + DAYS_LONG[D(b.slot_date).getUTCDay()]) + ' 😕 Everything OK?\n\n' +
     'Your spot isn’t gone: let’s get you *rebooked* 📅\n' +
-    'You can come in and *meet the team* *Monday to Friday at ' + fmt12(bookCfg().time) + '*.\n\n' +
+    // A closed day in the coming week (Christmas): the next two open days, as a BA's says it, never "Monday to Friday" (23 Dec 2026)
+    (bookClosedSoon() ? 'You can come in and *meet the team* on *' + fmtOrd(bookOpenDays(2)[0]) + '* or *' + fmtOrd(bookOpenDays(2)[1]) + '* at *' + fmt12(bookCfg().time) + '*.\n\n'
+      : 'You can come in and *meet the team* *Monday to Friday at ' + fmt12(bookCfg().time) + '*.\n\n') +
     '👉 Which day suits you? Just reply here 💬\n\n' + bookSign(b);
 }
 // A BA's own bookings (Angad, 17 Dec 2026, through the Indeed session: "a simple reminder. Hey, here's the directions, Google Maps
@@ -4229,7 +4233,7 @@ function bookSheetOpen(label, html) {
 function bookForm(pre, mode) {
   const cfg = bookCfg(), today = S.me.today, now = londonNow().slice(11, 16), days = [];
   const ba = (mode === 'edit' || mode === 'rebook') ? bookBA(pre) : ownBook();  // a BA's own (17 Dec): the Indeed account, no closed days
-  for (let d = today; days.length < 5; d = addDays(d, 1)) { const w = D(d).getUTCDay(); if (w > 0 && w < 6 && (d > today || now < cfg.time) && !(ba && bookClosed(d))) days.push(d); }
+  for (let d = today; days.length < 5; d = addDays(d, 1)) { const w = D(d).getUTCDay(); if (w > 0 && w < 6 && (d > today || now < cfg.time) && !bookClosed(d)) days.push(d); }  // no closed days as a chip, for anyone (23 Dec: three of the five were Christmas Eve, Christmas Day and the 28th); the booking team can still pick one under "Later date…"
   const sel = mode === 'edit' ? pre.slot_date : '', later = !!sel && days.indexOf(sel) < 0, hyRe = mode === 'rebook' && bookFromHyrre(pre);
   const ownSrc = mode === 'edit' && !!pre.source && cfg.sources.indexOf(pre.source) < 0;  // "Hirematic" (Megan's): not one of the chips, so it stays as it is
   const dayChip = d => '<button type="button" class="chip' + (d === sel ? ' on' : '') + '" data-day="' + d + '">' + DAYS[D(d).getUTCDay()] + ' ' + D(d).getUTCDate() + ' ' + MONTHS[D(d).getUTCMonth()] + '</button>';
@@ -4416,8 +4420,9 @@ function webName(a) { return (a.first_name + ' ' + (a.last_name || '')).trim(); 
 /** The day one tap books them for: the next 10:00 on the weekday they picked, from tomorrow. No day, or "As soon as possible": the next weekday. */
 function webDay(a) {
   const want = DAYS_LONG.indexOf(a.preferred_day), any = want < 1 || want > 5;
-  for (let d = addDays(S.me.today, 1), i = 0; i < 14; d = addDays(d, 1), i++) { const w = D(d).getUTCDay(); if (w > 0 && w < 6 && (any || w === want)) return d; }
-  return bookWeekday(addDays(S.me.today, 1), 1);
+  // Never a day the office is closed (23 Dec 2026: "As soon as possible" offered one tap onto Christmas Eve)
+  for (let d = addDays(S.me.today, 1), i = 0; i < 21; d = addDays(d, 1), i++) { const w = D(d).getUTCDay(); if (w > 0 && w < 6 && !bookClosed(d) && (any || w === want)) return d; }
+  return bookOpenDays(1)[0];
 }
 /** "4 min ago" · "2 h ago" · "yesterday 22:04" · "Fri 13 Nov" */
 function webAgo(ts) {
@@ -6442,7 +6447,8 @@ function renderCandidate(c, quiet) {
   document.querySelectorAll('#wacard [data-chan]').forEach(b => { b.onclick = () => { (S.chan = S.chan || {})[c.id] = b.dataset.chan; renderCandidate(findCand(c.id) || c, true); }; });
   if (isAdmin()) {
     const dec = d => () => call('adminDecision', { id: c.id, decision: d, note: (document.getElementById('anote') || {}).value || '' }).then(nc => saved(nc, d === 'rejected' ? 'Declined: ' + nc.first_name + ' is Not suitable · a mistake? ↩️ Undo it under Admin' : 'Decision saved ✓')).catch(x => toast(x.message));
-    const ap = document.getElementById('approve'); if (ap) { ap.onclick = dec('approved'); document.getElementById('reject').onclick = dec('rejected'); }
+    const ap = document.getElementById('approve'), rj = document.getElementById('reject');
+    if (ap) [[ap, 'approved'], [rj, 'rejected']].forEach(x => { x[0].onclick = () => { if (ap.disabled) return; ap.disabled = rj.disabled = true; Promise.resolve(dec(x[1])()).then(() => { ap.disabled = rj.disabled = false; }); }; });  // one tap, one decision (a second tap sent it twice)
     const ud = document.getElementById('undodec');
     if (ud) ud.onclick = () => { ud.disabled = true; call('adminUndo', { id: c.id }).then(nc => saved(nc, 'Decline undone ✓ ' + (nc.admin_status === 'pending' ? 'Their booking waits for an admin again' : 'Approve or Decline again'))).catch(x => { ud.disabled = false; toast(x.message); }); };
     const ex = document.getElementById('excl');
