@@ -1,4 +1,4 @@
-window.APP_VERSION = 'e018c39a';
+window.APP_VERSION = '6150dfca';
 
 (function () {
 'use strict';
@@ -4216,7 +4216,9 @@ function bindBookings(root) {
   // Website applicants (the top card). onclick, never addEventListener: this page is patched in place on every refresh
   const web = (attr, fn) => root.querySelectorAll('[data-' + attr + ']').forEach(b => { b.onclick = () => fn(b.getAttribute('data-' + attr), b); });
   web('webbook', webBook);
-  web('webday', id => { const a = webById(id); if (a) bookForm(webPre(a), 'web'); });
+  // (someone who applied for Cardiff and has agreed to come here instead: the form says so, and the server lets that one through)
+  web('webday', id => { const a = webById(id); if (a) bookForm(Object.assign(webPre(a), webAway(a) ? { city_ok: a.city } : {}), 'web'); });
+  web('webaway', (id, b) => { const a = webById(id); if (a) webCloseSheet(id, 'Sorted for ' + a.city, b); });
   web('webtry', webTried);
   web('webno', id => webCloseSheet(id));
   web('webdone', (id, b) => webCloseSheet(id, 'Already booked', b));
@@ -4258,7 +4260,7 @@ function bookForm(pre, mode) {
     '<input type="text" id="bkacctx" maxlength="60" autocomplete="off" autocapitalize="words" placeholder="Exactly as Indeed shows it, e.g. Skye Promotions"' + (accts.length ? ' hidden style="margin-top:8px"' : '') + '>' +
     '<p class="hint" style="margin:6px 2px 0">Their messages and their page use only this name, never LINK or JUSS' + (accts.length ? '' : ' (not from Indeed? leave it blank: no name is used)') + '.</p>';
   const back = bookSheetOpen('Book a presentation',
-    '<div class="sheet-h"><div><div class="label muted">' + (mode === 'edit' ? 'Change the day · ' + h(bookName(pre)) : mode === 'rebook' ? 'Rebook · they didn\'t come' : mode === 'web' ? 'From the website · ' + h(bookName(pre)) : 'After the call') + '</div><div class="display">📅 Book a presentation</div></div></div>' +
+    '<div class="sheet-h"><div><div class="label muted">' + (mode === 'edit' ? 'Change the day · ' + h(bookName(pre)) : mode === 'rebook' ? 'Rebook · they didn\'t come' : mode === 'web' ? 'From the website · ' + h(bookName(pre)) + (pre.city_ok ? ' · applied for ' + h(pre.city_ok) : '') : 'After the call') + '</div><div class="display">📅 Book a presentation</div></div></div>' +
     '<div class="two"><div><label class="q" for="bkfn">First name <span class="req">*</span></label><input type="text" id="bkfn" autocomplete="off" autocapitalize="words" value="' + h(pre.first_name || '') + '"></div>' +
     '<div><label class="q" for="bksn">Surname</label><input type="text" id="bksn" autocomplete="off" autocapitalize="words" value="' + h(pre.last_name || '') + '"></div></div>' +
     '<label class="q" for="bkmob">Mobile <span class="req">*</span></label><input type="tel" id="bkmob" inputmode="tel" placeholder="07…" value="' + h(pre.mobile || '') + '">' +
@@ -4289,7 +4291,7 @@ function bookForm(pre, mode) {
   box.querySelector('#bksave').onclick = () => {
     const err = box.querySelector('#bkerr'), val = id => box.querySelector(id).value;
     const f = { id: mode === 'edit' ? pre.id : '', rebook_of: mode === 'rebook' ? pre.id : '', first_name: val('#bkfn'), last_name: val('#bksn'), mobile: val('#bkmob'),
-      slot_date: day, source: ba ? (account() ? 'Indeed' : 'Other') : hyRe || ownSrc ? pre.source : chipVal(box, 'bksrc'), notes: val('#bknotes'), applicant_id: pre.applicant_id || '', account: account() };
+      slot_date: day, source: ba ? (account() ? 'Indeed' : 'Other') : hyRe || ownSrc ? pre.source : chipVal(box, 'bksrc'), notes: val('#bknotes'), applicant_id: pre.applicant_id || '', city_ok: !!pre.city_ok, account: account() };
     if (acg && chipVal(box, 'bkacct') === '+' && !f.account) return showErr(err, 'Type the Indeed account\'s name, or pick one.');
     if (!f.first_name.trim()) return showErr(err, 'Add their first name.');
     if (!ukMobile(f.mobile)) return showErr(err, 'Add a valid UK mobile (07…).');
@@ -4430,6 +4432,9 @@ function webList() { return (S.applicants && S.applicants.items) || []; }
 function webToCall() { return canBook() ? webList().filter(a => !a.booked_for) : []; }
 function webById(id) { return webList().filter(a => a.id === id)[0] || null; }
 function webName(a) { return (a.first_name + ' ' + (a.last_name || '')).trim(); }
+/** Applied for another office than the one Book Appts books into (the website's form asks Slough or Cardiff since 29 Dec 2026). The same
+ *  team calls them (Angad: "Slough team"), but they're never booked into this office's 10:00 in one tap: their row says the city. */
+function webAway(a) { return !!a.city && a.city !== (bookCfg().webHome || 'Slough'); }
 /** The day one tap books them for: the next 10:00 on the weekday they picked, from tomorrow. No day, or "As soon as possible": the next weekday. */
 function webDay(a) {
   const want = DAYS_LONG.indexOf(a.preferred_day), any = want < 1 || want > 5;
@@ -4447,7 +4452,7 @@ function webAgo(ts) {
 function webPre(a) { return { first_name: a.first_name, last_name: a.last_name, mobile: a.mobile, source: 'Website', applicant_id: a.id }; }
 function webDrop(id) { if (!S.applicants) return; S.applicants.items = S.applicants.items.filter(a => a.id !== id); saveCache(); paintTabs(); }
 function webRow(a) {
-  const uk = !!ukMobile(a.mobile), day = webDay(a), rtw = String(a.right_to_work || '').replace(/\s*\(.*$/, ''), ok = /citizen|settled/i.test(rtw);
+  const uk = !!ukMobile(a.mobile), day = webDay(a), rtw = String(a.right_to_work || '').replace(/\s*\(.*$/, ''), ok = /citizen|settled/i.test(rtw), away = webAway(a);
   const when = ts => (String(ts).slice(0, 10) === S.me.today ? '' : fmt(String(ts).slice(0, 10)) + ' ') + String(ts).slice(11, 16);
   const sub = [a.preferred_day ? (/^as soon as/i.test(a.preferred_day) ? 'As soon as possible' : 'Could come ' + a.preferred_day) : '',
     a.can_start ? 'can start ' + a.can_start.charAt(0).toLowerCase() + a.can_start.slice(1) : '', a.how_heard ? 'heard: ' + a.how_heard : ''].filter(String).join(' · ');
@@ -4458,6 +4463,7 @@ function webRow(a) {
     '<div class="sub wrap webcontact"><a href="tel:' + h(a.mobile) + '">' + h(a.mobile) + '</a>' + (a.email ? ' · <a href="mailto:' + h(a.email) + '">' + h(a.email) + '</a>' : '') + '</div>' +
     (note ? '<div class="sub wrap webnote">💬 ' + h(note.length > 180 ? note.slice(0, 177) + '…' : note) + '</div>' : '') +
     '<div class="pills">' + (rtw ? '<span class="pill ' + (ok ? 'green' : /visa/i.test(rtw) ? 'blue' : '') + '">' + (ok ? '✅ ' : '') + h(rtw) + '</span>' : '') +
+      (away ? '<span class="pill city">📍 ' + h(a.city) + '</span>' : '') +
       (uk ? '' : '<span class="pill red">⚠️ Check the number</span>') +
       (a.tries ? '<span class="pill amber">📵 Tried ' + (a.tries > 1 ? a.tries + '× · last ' : '') + h(when(a.tried_at)) + ' · ' + h(String(a.tried_by).split(' ')[0]) + '</span>' : '') +
       (a.again_at ? '<span class="pill blue">↩️ Applied again ' + h(webAgo(a.again_at)) + '</span>' : '') +
@@ -4466,8 +4472,10 @@ function webRow(a) {
         '<button type="button" class="btn ghost sm" data-webdone="' + h(a.id) + '">✓ Take off this list</button>'
       : '<div class="webbtns"><a class="btn ghost sm" href="tel:' + h(a.mobile) + '">📞 Call</a>' +
           '<a class="btn wa sm" href="https://wa.me/' + h(intlNo(a.mobile)) + '" target="_blank" rel="noopener">💬 WhatsApp</a></div>' +
-        '<button type="button" class="btn block webbook" data-webbook="' + h(a.id) + '">📅 ' + (uk ? 'Book ' + h(fmt(day)) + ' · ' + h(bookCfg().time) : 'Fix the number and book') + '</button>' +
-        '<div class="weblinks"><button type="button" class="linkbtn" data-webday="' + h(a.id) + '">Other day</button>' +
+        (away ? '<p class="hint webaway">📍 Applied for <b>' + h(a.city) + '</b>, not ' + h(bookCfg().webHome || 'Slough') + '. Call them as usual. They aren\'t booked into ' + h(bookCfg().webHome || 'Slough') + '\'s ' + h(bookCfg().time) + ' from here.</p>' +
+            '<button type="button" class="btn block webbook" data-webaway="' + h(a.id) + '">✅ Sorted for ' + h(a.city) + '</button>'
+          : '<button type="button" class="btn block webbook" data-webbook="' + h(a.id) + '">📅 ' + (uk ? 'Book ' + h(fmt(day)) + ' · ' + h(bookCfg().time) : 'Fix the number and book') + '</button>') +
+        '<div class="weblinks"><button type="button" class="linkbtn" data-webday="' + h(a.id) + '">' + (away ? 'Book into ' + h(bookCfg().webHome || 'Slough') + ' instead' : 'Other day') + '</button>' +
           '<button type="button" class="linkbtn" data-webtry="' + h(a.id) + '">No answer</button>' +
           '<button type="button" class="linkbtn" data-webno="' + h(a.id) + '">Not going ahead</button></div>') +
     '</div>';
@@ -4478,11 +4486,12 @@ function webCard() {
   return '<div class="card webcard" id="webcard"><div class="webh"><b>🌐 Website applicants to call</b>' + (n ? '<span class="webn">' + n + '</span>' : '') + '</div>' +
     l.map(webRow).join('') +
     '<p class="hint">From the Apply form on jussmarketing.co.uk, newest first. The site told them we\'ll call. Booked here = where they applied is "Website", and their ' +
-      'confirmation is ready to send. Off this list after ' + (bookCfg().webDays || 14) + ' days.</p></div>';
+      'confirmation is ready to send. Off this list after ' + (bookCfg().webDays || 14) + ' days.' +
+      (l.some(webAway) ? ' 📍 Someone who applied for another office is yours to call too: tap ✅ Sorted once their visit there is arranged.' : '') + '</p></div>';
 }
 /** One tap: booked into the 10:00 on the day they picked, by you, and their confirmation ready to send. */
 function webBook(id, btn) {
-  const a = webById(id); if (!a) return;
+  const a = webById(id); if (!a || webAway(a)) return;  // (someone for another office has no one-tap booking: the server refuses it too)
   if (!ukMobile(a.mobile)) return bookForm(webPre(a), 'web');  // a booking needs a UK mobile: put it right in the form
   busy(btn, true, 'Booking…');
   call('saveBooking', { booking: Object.assign(webPre(a), { slot_date: webDay(a), notes: '' }) })
@@ -4503,7 +4512,7 @@ function webCloseSheet(id, why, btn) {
   const send = (w, b) => {
     busy(b, true, '…');
     call('applicantAction', { id: id, act: 'close', why: w })
-      .then(() => { webDrop(id); closeSheet(); toast(a.first_name + ' is off the list · ' + w.toLowerCase()); if (S.view === 'book') render(true); })
+      .then(() => { webDrop(id); closeSheet(); toast(a.first_name + ' is off the list · ' + (/^Sorted for /.test(w) ? 's' + w.slice(1) : w.toLowerCase())); if (S.view === 'book') render(true); })
       .catch(e => { busy(b, false); toast(e.message); });
   };
   if (why) return send(why, btn);
