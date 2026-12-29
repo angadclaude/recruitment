@@ -23,8 +23,17 @@ function london(d) {
 async function siteApplicants(rt, sql) {
   let rows;
   try {
-    rows = await sql`select id::text as id, created_at, first_name, last_name, phone, email, visa_status, preferred_day, availability, how_heard, additional_notes
-      from jsite.applications where origin = 'website' and created_at > now() - ${WINDOW_DAYS + ' days'}::interval order by id`;
+    try {
+      // city (29 Dec 2026): the form asks Slough or Cardiff. The website saves a Cardiff applicant under its own origin, so that this
+      // app only ever saw them once it could say which office they're for (Code.gs: webAway). Both are read here.
+      rows = await sql`select id::text as id, created_at, first_name, last_name, phone, email, visa_status, preferred_day, availability, how_heard, additional_notes, city
+        from jsite.applications where origin in ('website', 'website-cardiff') and created_at > now() - ${WINDOW_DAYS + ' days'}::interval order by id`;
+    } catch (e) {
+      // A copy of the list from before the form asked which city: read as it always was, and nobody has a city
+      if (!/column "?city"? does not exist/i.test(String((e && e.message) || e))) throw e;
+      rows = await sql`select id::text as id, created_at, first_name, last_name, phone, email, visa_status, preferred_day, availability, how_heard, additional_notes
+        from jsite.applications where origin = 'website' and created_at > now() - ${WINDOW_DAYS + ' days'}::interval order by id`;
+    }
   } catch (e) {
     // No such list in this database (a test copy), or the database was busy: said, and tried again in 5 minutes. Nobody is lost:
     // they stay in the website's list until they're read
@@ -32,7 +41,7 @@ async function siteApplicants(rt, sql) {
   }
   const out = await rt.call('siteImport', rows.map(r => ({
     id: String(r.id), at: london(new Date(r.created_at)), first_name: r.first_name, last_name: r.last_name, phone: r.phone, email: r.email,
-    visa_status: r.visa_status, preferred_day: r.preferred_day, availability: r.availability, how_heard: r.how_heard, notes: r.additional_notes,
+    visa_status: r.visa_status, preferred_day: r.preferred_day, availability: r.availability, how_heard: r.how_heard, notes: r.additional_notes, city: r.city || '',
   })));
   return Object.assign({ read: rows.length }, out);
 }

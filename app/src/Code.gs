@@ -97,6 +97,10 @@ const CONFIG = {
     CARD_DAYS: 14,      // off the card after this, whatever happened (the same blanket rule as a missed Day 1 on Chase)
     KEEP_DAYS: 180,     // the app's copy is deleted this long after they applied: before the website's own 6 months, so it never outlives it
     BACKFILL_DAYS: 30,  // at switch-on: the last month's with no record in the app come in quietly (one summary alert)
+    // Which office they applied for: the website's form asks since 29 Dec 2026 (Slough or Cardiff). Book Appts books HOME's 10:00, so
+    // someone for another city is called by the same people (Angad, 29 Dec: "Slough team") but never booked in one tap: their row and
+    // their alert say the city, and they come off the card as "Sorted for Cardiff".
+    CITIES: ['Slough', 'Cardiff'], HOME: 'Slough',
   },
   // Hyrre (Angad, 27 Oct): its AI caller "Megan" screens Slough's CVs and pencils them into the 10:00; Rubal approves them in Hyrre.
   // At 08:45 and 15:45 (no backups since 2 Dec 2026, no 16:45 since 3 Dec) a scheduled task on Angad's computer reads the approved ones from Hyrre (Rubal's login, look-only) and sends
@@ -272,7 +276,7 @@ const SHEETS = {
   // tries: "No answer" taps. alert_at / stalled_at: their alerts, marked before they go. backfill: applied before switch-on.
   Applicants: ['id', 'created_at', 'site_id', 'applied_at', 'first_name', 'last_name', 'mobile', 'email', 'right_to_work', 'preferred_day',
     'can_start', 'how_heard', 'note', 'status', 'tries', 'tried_at', 'tried_by', 'booking_id', 'closed_at', 'closed_by', 'closed_why',
-    'alert_at', 'stalled_at', 'backfill', 'again_at', 'updated_at'],
+    'alert_at', 'stalled_at', 'backfill', 'again_at', 'updated_at', 'city'],
 };
 
 // ───────────────────────── WEB APP ─────────────────────────
@@ -1317,7 +1321,7 @@ function me(req, u) {
     badges: canBadge(u),  // Day 1 → 🪪 Badges: the badge team only (Jess, Rubal, Renzy)
     book: { time: CONFIG.BOOK_TIME, co: CONFIG.BOOK_CO, missed: CONFIG.BOOK_MISSED_TIME, sources: BOOK_SOURCES,
       hosts: CONFIG.BOOK_HOSTS, lengthMin: CONFIG.BOOK_LENGTH_MIN,  // "Rubal or Jess will be hosting…", "done by 11:30"
-      webWhy: WEB_WHY, webDays: CONFIG.WEB.CARD_DAYS,
+      webWhy: WEB_WHY, webDays: CONFIG.WEB.CARD_DAYS, webHome: CONFIG.WEB.HOME,
       baTime: CONFIG.BA_ARRIVE_TIME, baRemind: CONFIG.BA_REMIND_TIME, baMorning: CONFIG.BA_MORNING_TIME, baChase: CONFIG.BA_CHASE_TIME, closed: CONFIG.CLOSED_DAYS || [],  // a BA's own (17 Dec)
       accounts: ownBook(u) ? baAccounts(u) : [],  // the Indeed accounts they've booked from, newest first (one tap next time)  // website applicants: the reasons for "Not going ahead", and how long they stay on the card
       hyrre: bookSee(u) ? hyrreInfo() : null, hyrreBy: CONFIG.HYRRE.BOOKER,  // the last pull from Hyrre (Book Appts)
@@ -3774,6 +3778,9 @@ function saveBooking(req, u) {
     // Booked from the website's list (Book Appts → 🌐 Website applicants, 20 Nov): where they applied is the website, and they leave
     // that list. Booked from the form instead: anyone still on the list under that mobile leaves it too (the form's source stays)
     const ap = old ? null : webOpenFor(own ? '' : f.applicant_id, mobile), web = !!ap && !!f.applicant_id && ap.id === f.applicant_id;
+    // Applied for another office (Cardiff, 29 Dec): never booked into this one by a single tap, nor from a phone still on the app
+    // from before their row said so. The form opened from their row says it itself (city_ok): they've agreed to come here instead
+    if (web && webAway(ap) && !truthy(f.city_ok)) throw new Error(ap.first_name + ' applied for ' + ap.city + ', not ' + CONFIG.WEB.HOME + '. Close the app and open it again: their row says what to do.');
     const cr = hy ? null : bookCredit(u, web ? WEB_SOURCE : source);  // the Indeed sessions' bookings from Angad's login are Jess's (16 Dec)
     // A BA's missed booking rebooked by the office: still the BA's, with their account (unless they've left)
     const baKeep = !own && !!old && truthy(old.ba) && truthy((userById(old.booked_by_id) || {}).active);
@@ -4225,14 +4232,20 @@ function maybeHyrreLate() {
 const WEB_SOURCE = 'Website';
 const WEB_WHY = ['Not interested', 'Not suitable', 'Can\'t reach them', 'Already booked'];
 function webTeam(list) { return usersAll().filter(u => truthy(u.active) && (list || []).some(e => namedAs(u, e))); }
+/** The office they picked on the website's form: one of CONFIG.WEB.CITIES, else '' (applications from before it asked, and anything else). */
+function webCity(v) { const t = String(v === null || v === undefined ? '' : v).trim().toLowerCase(); return CONFIG.WEB.CITIES.filter(c => c.toLowerCase() === t)[0] || ''; }
+/** Applied for another office than the one Book Appts books into: called by the same people, never booked here in one tap. */
+function webAway(a) { return !!a.city && a.city !== CONFIG.WEB.HOME; }
+/** How someone for another office comes off the card once they've been called and their visit there is arranged. */
+function webSorted(a) { return 'Sorted for ' + a.city; }
 /** What the app gets of an applicant (the booking team only). */
 function webOut(a) {
   return { id: a.id, applied_at: a.applied_at, added_at: a.created_at, first_name: a.first_name, last_name: a.last_name, mobile: a.mobile, email: a.email,
     right_to_work: a.right_to_work, preferred_day: a.preferred_day, can_start: a.can_start, how_heard: a.how_heard, note: a.note, status: a.status,
-    tries: Number(a.tries || 0), tried_at: a.tried_at, tried_by: a.tried_by, backfill: truthy(a.backfill), again_at: a.again_at };
+    tries: Number(a.tries || 0), tried_at: a.tried_at, tried_by: a.tried_by, backfill: truthy(a.backfill), again_at: a.again_at, city: a.city || '' };
 }
 /** The website's applications of the last month, as server/site.js read them: [{ id, at ('yyyy-MM-dd HH:mm', London), first_name,
- *  last_name, phone, email, visa_status, preferred_day, availability, how_heard, notes }]. The ones not held yet are added; then
+ *  last_name, phone, email, visa_status, preferred_day, availability, how_heard, notes, city }]. The ones not held yet are added; then
  *  their alert. Called every 5 minutes with the same list, so it must cost nothing when there's nobody new. */
 function siteImport(rows) {
   const list = (Array.isArray(rows) ? rows : []).filter(r => r && r.id !== undefined && r.id !== null && String(r.id) !== '').slice(0, 500);
@@ -4259,12 +4272,12 @@ function siteImport(rows) {
       const back = at < liveAt;
       const a = { id: uid(), created_at: now, site_id: sid, applied_at: at, first_name: first, last_name: last, mobile: mobile, email: text(r.email, 120).toLowerCase(),
         right_to_work: text(r.visa_status, 80), preferred_day: text(r.preferred_day, 30), can_start: text(r.availability, 40), how_heard: text(r.how_heard, 60),
-        note: text(r.notes, 500), status: 'new', tries: '', backfill: back ? 'TRUE' : '', updated_at: now };
+        note: text(r.notes, 500), status: 'new', tries: '', backfill: back ? 'TRUE' : '', updated_at: now, city: webCity(r.city) };
       const shut = why => Object.assign(a, { status: 'closed', closed_at: now, closed_by: 'Website', closed_why: why, alert_at: now });
       // The same mobile again while they're still on the card: one person, "applied again" (their newer answers win)
       const same = mobile ? open.filter(o => o.mobile === mobile)[0] : null;
       if (same) {
-        same.again_at = at; ['preferred_day', 'can_start', 'note'].forEach(k => { if (a[k]) same[k] = a[k]; });
+        same.again_at = at; ['preferred_day', 'can_start', 'note', 'city'].forEach(k => { if (a[k]) same[k] = a[k]; });
         same.updated_at = now; writeRow('Applicants', same);
         appendRow('Applicants', shut('Applied again')); n.again++; return;
       }
@@ -4328,11 +4341,15 @@ function webAlerts() {
   });
   const callers = webTeam(W.CALLERS), names = l => firstNames(l.map(a => ({ full_name: a.first_name })), 6);
   const live = got.fresh.filter(a => !truthy(a.backfill)), back = got.fresh.filter(a => truthy(a.backfill)), st = got.stalled;
+  // Someone for another office (Cardiff): the same people call them, so the alert says the city, and never "book"
+  const forCity = l => CONFIG.WEB.CITIES.map(c => { const x = l.filter(a => webAway(a) && a.city === c); return x.length ? names(x) + ' for ' + c : ''; }).filter(String).join(', ');
   if (live.length === 1) {
-    notify(callers, '🌐 New website applicant: ' + live[0].first_name,
-      [webCould(live[0]), live[0].right_to_work.replace(/\s*\(.*$/, '')].filter(String).join(' · ') + '. Tap to call and book.', 'bookweb');
+    const a = live[0], rtw = a.right_to_work.replace(/\s*\(.*$/, '');
+    if (webAway(a)) notify(callers, '🌐 New website applicant: ' + a.first_name + ' (' + a.city + ')', ['For the ' + a.city + ' office', rtw].filter(String).join(' · ') + '. Tap to call.', 'bookweb');
+    else notify(callers, '🌐 New website applicant: ' + a.first_name, [webCould(a), rtw].filter(String).join(' · ') + '. Tap to call and book.', 'bookweb');
   } else if (live.length) {
-    notify(callers, '🌐 ' + live.length + ' website applicants to call', names(live) + ' applied on the website. Tap to call and book them.', 'bookweb');
+    const away = forCity(live);
+    notify(callers, '🌐 ' + live.length + ' website applicants to call', names(live) + ' applied on the website' + (away ? ' (' + away + ')' : '') + '. Tap to call and book them.', 'bookweb');
   }
   if (back.length) {
     notify(callers, '🌐 ' + plural(back.length, 'earlier website applicant') + ' to try', names(back) + ' applied on the website in the last month and the app had no record of ' +
@@ -4340,8 +4357,8 @@ function webAlerts() {
   }
   if (st.length) {
     const to = callers.concat(webTeam(W.STALLED_ALSO));
-    if (st.length === 1) notify(to, '⏰ ' + st[0].first_name + ' applied ' + webAgo(st[0].applied_at, now), 'On the website. No call logged and not booked yet. Tap to call.', 'bookweb');
-    else notify(to, '⏰ ' + st.length + ' website applicants still waiting', names(st) + ': no call logged and not booked yet. Tap to call.', 'bookweb');
+    if (st.length === 1) notify(to, '⏰ ' + st[0].first_name + ' applied ' + webAgo(st[0].applied_at, now), webAway(st[0]) ? 'On the website, for ' + st[0].city + '. No call logged yet. Tap to call.' : 'On the website. No call logged and not booked yet. Tap to call.', 'bookweb');
+    else notify(to, '⏰ ' + st.length + ' website applicants still waiting', names(st) + (forCity(st) ? ' (' + forCity(st) + ')' : '') + ': no call logged and not booked yet. Tap to call.', 'bookweb');
   }
 }
 /** Book Appts' top card (the booking team): everyone still to call, newest first, for CARD_DAYS from the day they came onto it.
@@ -4381,7 +4398,7 @@ function applicantAction(req, u) {
     const a = readRow('Applicants', r), now = nowStr();
     if (a.status !== 'new') throw new Error(a.status === 'booked' ? 'They\'ve been booked: open their booking.' : 'They\'ve already been taken off the list.');
     if (req.act === 'tried') Object.assign(a, { tries: String(Number(a.tries || 0) + 1), tried_at: now, tried_by: u.name });
-    else Object.assign(a, { status: 'closed', closed_at: now, closed_by: u.name, closed_why: WEB_WHY.indexOf(req.why) >= 0 ? req.why : 'Other' });
+    else Object.assign(a, { status: 'closed', closed_at: now, closed_by: u.name, closed_why: WEB_WHY.indexOf(req.why) >= 0 || (webAway(a) && req.why === webSorted(a)) ? req.why : 'Other' });
     a.updated_at = now;
     writeRow('Applicants', a);
     log(u, 'web_applicant_' + req.act, '', a.first_name + ' ' + a.last_name + (req.act === 'close' ? ' · ' + a.closed_why : ''));

@@ -766,6 +766,74 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   const samB2 = samA && await api(jess, 'saveBooking', { booking: { first_name: 'Sam', last_name: 'Taylor', mobile: '07700900404', slot_date: '2026-11-05', source: 'Teamtailor', applicant_id: samA.id } });
   ok(!!samA && samB2.source === 'Website' && samB2.booked_by === 'Jess Grace' && !(await webOf(jess)).some(a => a.first_name === 'Sam'),
     'a booking made from the list and cancelled (a mis-tap; they pulled out): back on the list; booked again from it → "Website" again');
+  // Which city (Angad, 29 Dec 2026). The website's form asks Slough or Cardiff, and the same team calls both ("Slough team"). Someone for
+  // Cardiff is in the alerts and on the card, marked, and is never booked into Slough's 10:00 by one tap. (/dev/run webAlerts, not
+  // keepWarm: only the applicants' alerts are wanted at these times.)
+  await setTime('2026-11-04T11:00:00+00:00');
+  LIST.push(appl(111, '2026-11-04T11:00:00Z', 'cerys', 'evans', '07700 900407', { city: 'cardiff' }));
+  w0 = (await getJson('/dev/pushes')).length;
+  const wc_cardiff = await site(LIST);
+  wp = await pushesSince(w0);
+  const wc_cj = to(wp, jessId)[0];
+  wl = await webOf(jess);
+  const wc_cerys = wl.find(a => a.first_name === 'Cerys'), wc_leahA = wl.find(a => a.first_name === 'Leah');
+  ok(wc_cardiff.added === 1 && wc_cj && wc_cj.body.headings.en === '🌐 New website applicant: Cerys (Cardiff)' && wc_cj.body.contents.en === 'For the Cardiff office · British or Irish citizen. Tap to call.' &&
+    to(wp, rubalId).length === 1 && !to(wp, angadId).length && wc_cerys.city === 'Cardiff' && wc_leahA.city === '' && (await api(jess, 'me')).book.webHome === 'Slough',
+    'Cerys applies for Cardiff → the same callers: "' + (wc_cj ? wc_cj.body.headings.en + ' | ' + wc_cj.body.contents.en : 'none') + '" (the city, and never "book"); an applicant from before the form asked has no city');
+  const wc_tapMsg = await refused(rubal, 'saveBooking', { booking: { first_name: 'Cerys', last_name: 'Evans', mobile: '07700900407', slot_date: '2026-11-05', source: 'Website', applicant_id: wc_cerys.id } });
+  ok(wc_tapMsg === 'Cerys applied for Cardiff, not Slough. Close the app and open it again: their row says what to do.' && (await webOf(jess)).some(a => a.first_name === 'Cerys') &&
+    !(await api(rubal, 'bookingList', {})).items.some(b => b.first_name === 'Cerys'),
+    'one tap from a phone still on the old app is refused for her: "' + wc_tapMsg + '"; she stays on the list, nothing is booked');
+  w0 = (await getJson('/dev/pushes')).length;
+  await setTime('2026-11-04T12:01:00+00:00'); await post('/dev/run', { fn: 'webAlerts' });
+  wp = (await pushesSince(w0)).filter(p => /^⏰/.test(p.body.headings.en));
+  ok(heads(to(wp, angadId)).join() === '⏰ Cerys applied an hour ago' && to(wp, angadId)[0].body.contents.en === 'On the website, for Cardiff. No call logged yet. Tap to call.' && to(wp, jessId).length === 1 && to(wp, rubalId).length === 1,
+    'an hour on with no call logged → the callers and Angad, once: "⏰ Cerys applied an hour ago · On the website, for Cardiff. No call logged yet. Tap to call."');
+  // She has agreed to come to Slough instead: the form opened from her row says so, and that one is let through. Cancelled: back on the list
+  const wc_cerysB = await api(rubal, 'saveBooking', { booking: { first_name: 'Cerys', last_name: 'Evans', mobile: '07700900407', slot_date: '2026-11-06', source: 'Website', applicant_id: wc_cerys.id, city_ok: true } });
+  const wc_goneC = !(await webOf(jess)).some(a => a.first_name === 'Cerys');
+  await api(rubal, 'bookingAction', { id: wc_cerysB.id, act: 'cancel' });
+  ok(wc_cerysB.source === 'Website' && wc_cerysB.slot_date === '2026-11-06' && wc_goneC && (await webOf(jess)).find(a => a.first_name === 'Cerys').city === 'Cardiff',
+    '"Book into Slough instead" (she\'d rather come here) books her as "Website" like anyone; that booking cancelled → she\'s back on the list, still marked Cardiff');
+  const wc_wcp = await as(jess, APP + 'index.html?c=bookweb');
+  await wc_wcp.waitForSelector('#webcard .webrow');
+  const wc_cT = await wc_wcp.innerText('.webrow:has-text("Cerys Evans")'), wc_lT = await wc_wcp.innerText('.webrow:has-text("Leah Brown")');
+  ok(await wc_wcp.textContent('.webrow:has-text("Cerys Evans") .pill.city') === '📍 Cardiff' && /Applied for Cardiff, not Slough\. Call them as usual\. They aren't booked into Slough's 10:00 from here\./.test(wc_cT) &&
+    /✅ Sorted for Cardiff/.test(wc_cT) && !/📅 Book/.test(wc_cT) && !(await wc_wcp.$('.webrow:has-text("Cerys Evans") [data-webbook]')) && /Book into Slough instead/.test(wc_cT) && /No answer/.test(wc_cT) && /Not going ahead/.test(wc_cT) &&
+    await wc_wcp.getAttribute('.webrow:has-text("Cerys Evans") .webbtns a.btn.ghost', 'href') === 'tel:07700900407',
+    'her row on the card: "📍 Cardiff", 📞 Call and 💬 WhatsApp as usual, no one-tap booking; "✅ Sorted for Cardiff" in its place, and "Book into Slough instead"');
+  ok(/📅 Book Wed 11 Nov · 10:00/.test(wc_lT) && /Other day/.test(wc_lT) && !(await wc_wcp.$('.webrow:has-text("Leah Brown") .pill.city')) && !/Sorted for/.test(wc_lT) &&
+    /Someone who applied for another office is yours to call too/.test(await wc_wcp.innerText('#webcard > .hint')) && await wc_wcp.textContent('.tabbar button[data-tab=book] .tbadge') === '2',
+    'Leah\'s row is as it always was (📅 Book Wed 11 Nov · 10:00); the card says anyone for another office is theirs to call too; 2 to call on the tab');
+  await shot(wc_wcp, 'b9-website-cardiff', true);
+  await wc_wcp.click('.webrow:has-text("Cerys Evans") [data-webday]'); await wc_wcp.waitForSelector('.bksheet #bkfn');
+  ok(/From the website · Cerys Evans · applied for Cardiff/i.test(await wc_wcp.innerText('.bksheet .label')) && await wc_wcp.inputValue('#bkfn') === 'Cerys', '"Book into Slough instead" opens the usual form, which says where she applied for: "From the website · Cerys Evans · applied for Cardiff"');
+  await wc_wcp.click('#bkdone'); await wc_wcp.waitForFunction(() => !document.querySelector('.sheet-back'));
+  await wc_wcp.click('.webrow:has-text("Cerys Evans") [data-webaway]');
+  await wc_wcp.waitForFunction(() => !/Cerys Evans/.test(document.querySelector('#page').textContent));
+  at = await tab();
+  ok(at.find(a => a.first_name === 'Cerys').closed_why === 'Sorted for Cardiff' && at.find(a => a.first_name === 'Cerys').closed_by === 'Jess Grace' && at.find(a => a.first_name === 'Cerys').city === 'Cardiff' &&
+    /Cerys is off the list · sorted for Cardiff/.test(await wc_wcp.textContent('#toast')) && await wc_wcp.textContent('.tabbar button[data-tab=book] .tbadge') === '1',
+    '✅ Sorted for Cardiff → she\'s off the list ("Sorted for Cardiff", by Jess); 1 left to call');
+  await wc_wcp.context().close();
+  // Two at once, one for each office: one alert, which says who is for Cardiff
+  await setTime('2026-11-04T12:30:00+00:00');
+  LIST.push(appl(112, '2026-11-04T12:28:00Z', 'Gwen', 'Price', '07700 900408', { city: 'Cardiff' }), appl(113, '2026-11-04T12:29:00Z', 'Tom', 'Reed', '07700 900409', { city: 'Slough' }));
+  w0 = (await getJson('/dev/pushes')).length;
+  await site(LIST);
+  wp = await pushesSince(w0);
+  wl = await webOf(jess);
+  const wc_gwen = wl.find(a => a.first_name === 'Gwen'), wc_tom = wl.find(a => a.first_name === 'Tom');
+  ok(heads(to(wp, jessId)).join() === '🌐 2 website applicants to call' && to(wp, jessId)[0].body.contents.en === 'Gwen, Tom applied on the website (Gwen for Cardiff). Tap to call and book them.' &&
+    wc_gwen.city === 'Cardiff' && wc_tom.city === 'Slough', 'two apply together, Gwen for Cardiff and Tom for Slough: "' + to(wp, jessId)[0].body.contents.en + '"');
+  const wc_tomB = await api(jess, 'saveBooking', { booking: { first_name: 'Tom', last_name: 'Reed', mobile: '07700900409', slot_date: '2026-11-09', source: 'Website', applicant_id: wc_tom.id } });
+  await api(jess, 'bookingAction', { id: wc_tomB.id, act: 'cancel' });
+  await api(jess, 'applicantAction', { id: wc_tom.id, act: 'close', why: 'Sorted for Cardiff' });
+  await api(jess, 'applicantAction', { id: wc_gwen.id, act: 'close', why: 'Sorted for Cardiff' });
+  at = await tab();
+  ok(wc_tomB.source === 'Website' && wc_tomB.slot_date === '2026-11-09' && at.find(a => a.first_name === 'Tom').closed_why === 'Other' && at.find(a => a.first_name === 'Gwen').closed_why === 'Sorted for Cardiff' &&
+    JSON.stringify((await webOf(jess)).map(a => a.first_name)) === '["Leah"]',
+    'someone who picked Slough is booked in one tap as before, and "Sorted for Cardiff" is only ever written on someone who applied for Cardiff');
   // Show-up by where they applied counts them
   await setTime('2026-11-05T09:50:00+00:00');
   await api('', 'checkin', form('Sam Taylor', '07700900404'));
@@ -1098,7 +1166,7 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   const bt = await getJson('/dev/sheet?name=Bookings'), iN = bt[0].indexOf('notes');
   ok(bt.length > 1 && bt.slice(1).every(r => !r[iN]), 'after 12 weeks a booking keeps who and when; the notes from the call go');
   at = await tab();
-  ok(at.length === 9 && at.every(a => a.first_name && a.mobile && a.applied_at && !a.email && !a.right_to_work && !a.preferred_day && !a.can_start && !a.how_heard && !a.note) && !at.some(a => a.status === 'new') &&
+  ok(at.length === 12 && at.find(a => a.first_name === 'Cerys').city === 'Cardiff' && at.every(a => a.first_name && a.mobile && a.applied_at && !a.email && !a.right_to_work && !a.preferred_day && !a.can_start && !a.how_heard && !a.note) && !at.some(a => a.status === 'new') &&
     at.find(a => a.first_name === 'Leah').closed_why === 'Off the list after 14 days',
     'after 12 weeks a website applicant keeps their name, mobile and what happened; their email, right-to-work answer and message go. Nobody is left "to call" past 14 days');
   await setTime('2027-06-30T03:00:00+00:00'); await post('/dev/run', { fn: 'dailyMaintenance' });  // 6 months after it
