@@ -357,8 +357,8 @@ async function fillEval(p) {
   const presAns = (await post('/dev/eval', { js: "JSON.stringify([presenterAnswer({ q0_presenter: 'Someone else', q0_presenter_other: 'angad oshan' }), presenterAnswer({ q0_presenter: 'Not sure' }), presenterAnswer({ q0_presenter: 'gone' }), presenterAnswer({})])" })).out;
   ok(presAns === JSON.stringify([{ id: '', name: 'Angad Oshan' }, { id: '', name: 'Not sure' }, { id: '', name: 'Not sure' }, null]),
     '"Someone else" keeps the name they typed; "Not sure" (or a name no longer on the team) saved as "Not sure"; a form without the question changes nothing');
-  ok((await cp.$$('.mag')).length === 1 && (await cp.getAttribute('.mag[data-mag=LINK]', 'href')) === 'https://www.linkmarketing.org.uk/magazine/' && /LINK Organisation Magazine 2026/.test(await cp.innerText('.mag')),
-    'thank-you screen: the LINK Organisation Magazine 2026 to flick through (LINK candidate)');
+  ok((await cp.$$('.mag')).length === 1 && (await cp.getAttribute('.mag[data-mag=LINK]', 'href')) === 'https://www.linkmarketing.org.uk/magazine/' && /LINK Organisation Magazine 2026/.test(await cp.innerText('.mag')) && (await cp.innerText('.mag-cover b')).trim() === '2026',
+    'thank-you screen: the LINK Organisation Magazine 2026 to flick through, 2026 on its little cover (LINK candidate)');
   await shot(cp, '06-eval-done');
   ok((await pushesTo(fiza.id)).some(p => /evaluation is in/.test(p.body.headings.en) && /\?c=/.test(p.body.web_url)), 'PUSH → booker: "evaluation is in" (opens the snapshot)');
   ok((await getJson('/dev/mail')).filter(m => /evaluation/.test(m.subject)).length === 0, 'no email sent when push is set up');
@@ -648,8 +648,8 @@ async function fillEval(p) {
   const rubSent = await api(await loginApi('rubal@jussmarketing.co.uk'), 'markSent', { id: jasT.id, kind: 'thanks' });
   ok(rubSent.ok && (await api(admin, 'getCandidate', { id: jasT.id })).thanks_by === 'Rubal Oshan', 'server accepts Rubal sending a LINK thank-you and records "sent by Rubal Oshan"');
   fs.writeFileSync(`${SHOTS}/msg-thanks-juss.txt`, jthanks);
-  ok(/in association with \*JUSS Marketing\*/.test(jthanks) && /\*JUSS Marketing Organisation Magazine 2026\* 👇\nhttps:\/\/jussmarketing\.co\.uk\/magazine\/\n/.test(jthanks) && !/linkmarketing\.org\.uk\/magazine\//.test(jthanks) && /\*Rubal Oshan\*, on behalf of JUSS Marketing recruitment team$/.test(jthanks),
-    'JUSS thank-you WhatsApp: JUSS wording + the JUSS Marketing Organisation Magazine 2026, signed Rubal Oshan for the JUSS recruitment team');
+  ok(/in association with \*JUSS Marketing\*/.test(jthanks) && /\*JUSS Marketing Organisation Magazine 2027\* 👇\nhttps:\/\/jussmarketing\.co\.uk\/magazine\/\n/.test(jthanks) && !/Magazine 2026/.test(jthanks) && !/linkmarketing\.org\.uk\/magazine\//.test(jthanks) && /\*Rubal Oshan\*, on behalf of JUSS Marketing recruitment team$/.test(jthanks),
+    'JUSS thank-you WhatsApp: JUSS wording + the JUSS Marketing Organisation Magazine 2027 (renamed 30 Dec 2026; LINK\'s is still 2026), signed Rubal Oshan for the JUSS recruitment team');
   const jmsg = decodeURIComponent((await ap.getAttribute('a.wa[data-kind=offer]', 'href')).split('?text=')[1]);
   fs.writeFileSync(`${SHOTS}/msg-juss.txt`, jmsg);
   ok(/JUSS Marketing BA Academy/.test(jmsg) && /welcome-juss\.html/.test(jmsg) && !/Pre-Coaching/.test(jmsg), 'JUSS booker → JUSS message + JUSS welcome page');
