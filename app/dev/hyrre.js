@@ -131,6 +131,10 @@ const FIRST = [
   ok(by('h1').slot_date === '2026-10-29' && !list.some(b => b.hyrre_id === 'h1' && b.slot_date === '2026-10-27') && !by('h4'),
     'Aisha now on Thu 29 (Tuesday\'s is off the list); Dan (declined in Hyrre) is off it');
   ok(by('h5').last_name === 'Fox-Smith' && by('h7').booked_by === 'Jess Grace' && list.filter(b => b.hyrre_id).length === 6, 'Eva Fox-Smith; Gus now booked by Jess (the note came later)');
+  // 29 Dec 2026: Hyrre rebuilt its list, the pull read nobody and 12 bookings came off
+  const before0 = JSON.stringify((await api(rubal, 'bookingList', {})).items);
+  ok(/Nothing was changed/.test(await refused('', 'hyrreImport', { ticket: await ticket(), pipeline: '403', window: WINDOW, items: [] })) &&
+    JSON.stringify((await api(rubal, 'bookingList', {})).items) === before0, 'a list with nobody approved while bookings are still to come: refused, nothing taken off');
   const p3 = await api('', 'hyrreImport', { ticket: await ticket(), pipeline: '403', window: WINDOW, items: second });
   ok(p3.added === 0 && p3.updated === 0 && p3.cancelled === 0 && p3.approved === 6, 'the same again: nothing changes (no doubles)');
 
