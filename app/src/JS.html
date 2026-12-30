@@ -779,14 +779,17 @@ function oneOff(c, co) {
 /** The name at the bottom: whichever of Jess / Rubal is sending it (everyone else only sees who will). */
 function thanksSigner(c) { return canThank() ? S.me.user.name : thanksName(thanksCo(c)); }
 // Each company's digital magazine: in the thank-you WhatsApp and on the thank-you screen after the evaluation.
+// The JUSS one is named 2027 since 30 Dec 2026 (Angad, the day its own cover and titles were renamed on jussmarketing.co.uk:
+// "Can you rename the magazine as 2027?", then "Yes, both" for here and Linktree). LINK's is still 2026. Each has its own
+// year for the little cover (`year`): it was one "2026" for both.
 const MAGAZINES = {
-  LINK: { title: 'LINK Organisation Magazine 2026', url: 'https://www.linkmarketing.org.uk/magazine/' },
-  JUSS: { title: 'JUSS Marketing Organisation Magazine 2026', url: 'https://jussmarketing.co.uk/magazine/' },
+  LINK: { title: 'LINK Organisation Magazine 2026', year: '2026', url: 'https://www.linkmarketing.org.uk/magazine/' },
+  JUSS: { title: 'JUSS Marketing Organisation Magazine 2027', year: '2027', url: 'https://jussmarketing.co.uk/magazine/' },
 };
 function magCard(co) {
   const m = MAGAZINES[co];
   return '<a class="mag mag-' + co + '" href="' + h(m.url) + '" target="_blank" rel="noopener" data-mag="' + co + '">' +
-    '<div class="mag-cover"><img src="' + LOGOS[co] + '" alt=""><span>Organisation<br>Magazine</span><b>2026</b></div>' +
+    '<div class="mag-cover"><img src="' + LOGOS[co] + '" alt=""><span>Organisation<br>Magazine</span><b>' + h(m.year) + '</b></div>' +
     '<div class="mag-txt"><span class="label">While you wait</span><b>' + h(m.title) + '</b><span class="mag-go">Flick through it 📖</span></div></a>';
 }
 // Their company's playbook, in the Day 1 details (Angad, 27 Oct); the same as Code.gs CONFIG.<co>.playbook. New starters make their own
