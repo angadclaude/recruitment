@@ -1,4 +1,4 @@
-window.APP_VERSION = '9de7695e';
+window.APP_VERSION = '0ad5c37e';
 
 (function () {
 'use strict';
@@ -4460,12 +4460,13 @@ function webRow(a) {
   const sub = [a.preferred_day ? (/^as soon as/i.test(a.preferred_day) ? 'As soon as possible' : 'Could come ' + a.preferred_day) : '',
     a.can_start ? 'can start ' + a.can_start.charAt(0).toLowerCase() + a.can_start.slice(1) : '', a.how_heard ? 'heard: ' + a.how_heard : ''].filter(String).join(' · ');
   const note = String(a.note || '');
-  return '<div class="webrow" data-id="web' + h(a.id) + '"><div class="webtop"><span class="av co-JUSS">' + h(initials(webName(a))) + '</span><div class="main">' +
+  return '<div class="webrow" data-id="web' + h(a.id) + '"><div class="webtop"><span class="av co-' + (a.site === 'LINK' ? 'LINK' : 'JUSS') + '">' + h(initials(webName(a))) + '</span><div class="main">' +
     '<div class="name">' + h(webName(a)) + ' <small class="webago">' + h(webAgo(a.applied_at)) + '</small></div>' +
     (sub ? '<div class="sub wrap">' + h(sub) + '</div>' : '') +
     '<div class="sub wrap webcontact"><a href="tel:' + h(a.mobile) + '">' + h(a.mobile) + '</a>' + (a.email ? ' · <a href="mailto:' + h(a.email) + '">' + h(a.email) + '</a>' : '') + '</div>' +
     (note ? '<div class="sub wrap webnote">💬 ' + h(note.length > 180 ? note.slice(0, 177) + '…' : note) + '</div>' : '') +
     '<div class="pills">' + (rtw ? '<span class="pill ' + (ok ? 'green' : /visa/i.test(rtw) ? 'blue' : '') + '">' + (ok ? '✅ ' : '') + h(rtw) + '</span>' : '') +
+      (a.site === 'LINK' ? '<span class="pill site">LINK website</span>' : '') +
       (away ? '<span class="pill city">📍 ' + h(a.city) + '</span>' : '') +
       (uk ? '' : '<span class="pill red">⚠️ Check the number</span>') +
       (a.tries ? '<span class="pill amber">📵 Tried ' + (a.tries > 1 ? a.tries + '× · last ' : '') + h(when(a.tried_at)) + ' · ' + h(String(a.tried_by).split(' ')[0]) + '</span>' : '') +

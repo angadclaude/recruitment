@@ -835,6 +835,45 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   ok(wc_tomB.source === 'Website' && wc_tomB.slot_date === '2026-11-09' && at.find(a => a.first_name === 'Tom').closed_why === 'Other' && at.find(a => a.first_name === 'Gwen').closed_why === 'Sorted for Cardiff' &&
     JSON.stringify((await webOf(jess)).map(a => a.first_name)) === '["Leah"]',
     'someone who picked Slough is booked in one tap as before, and "Sorted for Cardiff" is only ever written on someone who applied for Cardiff');
+  // Link's own website (Angad, 30 Dec 2026: on linkmarketing.org.uk "there should be two options: Slough, Manchester… and all the
+  // applications should come into the J&L recruitment app"). Its list is read beside the JUSS website's. Its people come onto the same
+  // card, to the same callers, marked LINK; booked from the card they are a LINK booking; someone who picked Manchester is marked and
+  // is never booked into Slough's 10:00 in one tap. A Link application and a JUSS one with the same number are two people.
+  await setTime('2026-11-04T13:00:00+00:00');
+  const lappl = (id, at, first, last, phone, more) => Object.assign({ id, created_at: at, first_name: first, last_name: last, phone, email: first.toLowerCase() + '@example.net',
+    visa_status: 'British Citizen', availability: '1week', source: 'instagram', message: '', city: 'Slough' }, more || {});
+  const LINK = [lappl(112, '2026-11-04T12:58:00Z', 'Lina', 'Khan', '07700 900420')];
+  const siteL = () => post('/dev/site', { rows: LIST, link: LINK }).then(r => r.out);
+  w0 = (await getJson('/dev/pushes')).length;
+  const ln1 = await siteL();
+  wp = await pushesSince(w0);
+  const ln_j = to(wp, jessId)[0];
+  const ln_lina = (await webOf(jess)).find(a => a.first_name === 'Lina'), ln_row = (await tab()).find(a => a.first_name === 'Lina');
+  ok(ln1.added === 1 && ln1.link === 1 && ln_j && ln_j.body.headings.en === '🌐 New website applicant: Lina (Link)' && ln_j.body.contents.en === 'On the Link website · British Citizen. Tap to call and book.' &&
+    to(wp, rubalId).length === 1 && !to(wp, angadId).length && ln_lina && ln_lina.site === 'LINK' && ln_lina.city === 'Slough' && ln_lina.can_start === 'Within 1 week' && ln_lina.how_heard === 'Instagram' &&
+    ln_row.site_id === 'L112' && (await tab()).filter(a => a.site_id === '112').length === 1 && (await tab()).filter(a => a.site === 'LINK').length === 1,
+    'Lina applies on the Link website → the same callers: "' + (ln_j ? ln_j.body.headings.en + ' | ' + ln_j.body.contents.en : 'none') + '"; she is on the card marked LINK (kept as L112: the JUSS website\'s number 112 is someone else)');
+  const ln_b = await api(jess, 'saveBooking', { booking: { first_name: 'Lina', last_name: 'Khan', mobile: '07700900420', slot_date: '2026-11-09', source: 'Website', applicant_id: ln_lina.id } });
+  ok(ln_b.company === 'LINK' && ln_b.source === 'Website' && wc_tomB.company === 'JUSS' && !(await webOf(jess)).some(a => a.first_name === 'Lina'),
+    'one tap books her into the 10:00 as a LINK booking from the "Website" (her confirmation, reminder and page are Link Marketing\'s); a JUSS website applicant\'s booking is JUSS\'s as before');
+  await api(jess, 'bookingAction', { id: ln_b.id, act: 'cancel' });
+  await api(jess, 'applicantAction', { id: ln_lina.id, act: 'close', why: 'Not interested' });
+  // …and someone who picked Manchester on Link's form
+  LINK.push(lappl(113, '2026-11-04T13:03:00Z', 'Manny', 'Shah', '07700 900421', { city: 'Manchester' }));
+  await setTime('2026-11-04T13:05:00+00:00');
+  w0 = (await getJson('/dev/pushes')).length;
+  const ln2 = await siteL();
+  wp = await pushesSince(w0);
+  const ln_mj = to(wp, jessId)[0], ln_manny = (await webOf(jess)).find(a => a.first_name === 'Manny');
+  const ln_tap = await refused(rubal, 'saveBooking', { booking: { first_name: 'Manny', last_name: 'Shah', mobile: '07700900421', slot_date: '2026-11-09', source: 'Website', applicant_id: ln_manny.id } });
+  ok(ln2.added === 1 && ln_mj && ln_mj.body.headings.en === '🌐 New website applicant: Manny (Link · Manchester)' && ln_mj.body.contents.en === 'On the Link website, for the Manchester office · British Citizen. Tap to call.' &&
+    ln_manny.city === 'Manchester' && ln_manny.site === 'LINK' && ln_tap === 'Manny applied for Manchester, not Slough. Close the app and open it again: their row says what to do.',
+    'Manny picks Manchester on the Link website: "' + (ln_mj ? ln_mj.body.headings.en + ' | ' + ln_mj.body.contents.en : 'none') + '"; marked Manchester, never booked into Slough\'s 10:00 in one tap');
+  await api(jess, 'applicantAction', { id: ln_manny.id, act: 'close', why: 'Sorted for Manchester' });
+  const ln3 = await siteL();
+  at = await tab();
+  ok(ln3.added + ln3.backfill + ln3.again + ln3.known === 0 && at.find(a => a.first_name === 'Manny').closed_why === 'Sorted for Manchester' && at.filter(a => a.site === 'LINK').length === 2 &&
+    JSON.stringify((await webOf(jess)).map(a => a.first_name)) === '["Leah"]', 'the same Link list read again adds nobody; "Sorted for Manchester" takes Manny off the card; the card is as it was');
   // Show-up by where they applied counts them
   await setTime('2026-11-05T09:50:00+00:00');
   await api('', 'checkin', form('Sam Taylor', '07700900404'));
@@ -1167,7 +1206,7 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   const bt = await getJson('/dev/sheet?name=Bookings'), iN = bt[0].indexOf('notes');
   ok(bt.length > 1 && bt.slice(1).every(r => !r[iN]), 'after 12 weeks a booking keeps who and when; the notes from the call go');
   at = await tab();
-  ok(at.length === 12 && at.find(a => a.first_name === 'Cerys').city === 'Cardiff' && at.every(a => a.first_name && a.mobile && a.applied_at && !a.email && !a.right_to_work && !a.preferred_day && !a.can_start && !a.how_heard && !a.note) && !at.some(a => a.status === 'new') &&
+  ok(at.length === 14 && at.find(a => a.first_name === 'Cerys').city === 'Cardiff' && at.find(a => a.first_name === 'Lina').site === 'LINK' && at.every(a => a.first_name && a.mobile && a.applied_at && !a.email && !a.right_to_work && !a.preferred_day && !a.can_start && !a.how_heard && !a.note) && !at.some(a => a.status === 'new') &&
     at.find(a => a.first_name === 'Leah').closed_why === 'Off the list after 14 days',
     'after 12 weeks a website applicant keeps their name, mobile and what happened; their email, right-to-work answer and message go. Nobody is left "to call" past 14 days');
   await setTime('2027-06-30T03:00:00+00:00'); await post('/dev/run', { fn: 'dailyMaintenance' });  // 6 months after it

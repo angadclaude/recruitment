@@ -4,6 +4,10 @@
 // ones it hasn't got yet, by the application's own number, and alerts the people who call them.
 // Look-only: nothing in the website's list is ever written. Nothing changes on the website and no key is shared: the app's
 // database login can already read that list (checked on the live database, 20 Nov).
+// Link's own website too (Angad, 30 Dec 2026: "all the applications should come into the J&L recruitment app"): the Apply form on
+// linkmarketing.org.uk saves into schema `site`, table `applications` (Link Website/lib/apply.js) with the office they picked
+// (Slough or Manchester). Those are read the same way and handed over marked site 'link', numbered 'L<id>' so a Link application
+// and a JUSS one with the same number are never taken for each other.
 'use strict';
 
 const WINDOW_DAYS = 31;  // a day more than Code.gs's back-fill at switch-on (CONFIG.WEB.BACKFILL_DAYS), so nobody at its edge is missed
@@ -43,11 +47,41 @@ async function siteApplicants(rt, sql) {
     // they stay in the website's list until they're read
     return { error: String((e && e.message) || e).slice(0, 200) };
   }
+  const link = await linkApplicants(sql);
   const out = await rt.call('siteImport', rows.map(r => ({
     id: String(r.id), at: london(new Date(r.created_at)), first_name: r.first_name, last_name: r.last_name, phone: r.phone, email: r.email,
     visa_status: r.visa_status, preferred_day: r.preferred_day, availability: r.availability, how_heard: r.how_heard, notes: r.additional_notes, city: r.city || '',
-  })));
-  return Object.assign({ read: rows.length }, out);
+  })).concat(link.rows));
+  return Object.assign({ read: rows.length, link: link.error ? link.error : link.rows.length }, out);
 }
 
-module.exports = { siteApplicants, london, WINDOW_DAYS };
+// What Link's form calls its answers, in the words the JUSS form uses (the card shows them as typed)
+const LINK_WORDS = { immediately: 'Immediately', '1week': 'Within 1 week', '2weeks': 'Within 2 weeks', '1month': 'Within 1 month',
+  indeed: 'Indeed', google: 'Google Search', instagram: 'Instagram', tiktok: 'TikTok', facebook: 'Facebook', linkedin: 'LinkedIn',
+  'word-of-mouth': 'Word of Mouth', referral: 'Referral', other: 'Other' };
+
+/** The Link website's applications of the last month, in siteImport's shape. A failure here never stops the JUSS website's:
+ *  { rows: [], error } and they're read again in 5 minutes (they stay in Link's list until they are). */
+async function linkApplicants(sql) {
+  let rows;
+  try {
+    try {
+      rows = await sql`select id::text as id, created_at, first_name, last_name, phone, email, visa_status, availability, source, message, city
+        from site.applications where created_at > now() - ${WINDOW_DAYS + ' days'}::interval order by id`;
+    } catch (e) {
+      // Link's list from before its form asked which office: read as it was, and nobody has an office
+      if (!/column "?city"? does not exist/i.test(String((e && e.message) || e))) throw e;
+      rows = await sql`select id::text as id, created_at, first_name, last_name, phone, email, visa_status, availability, source, message
+        from site.applications where created_at > now() - ${WINDOW_DAYS + ' days'}::interval order by id`;
+    }
+  } catch (e) {
+    return { rows: [], error: String((e && e.message) || e).slice(0, 200) };
+  }
+  const word = v => LINK_WORDS[String(v || '')] || String(v || '');
+  return { rows: rows.map(r => ({
+    id: 'L' + String(r.id), site: 'link', at: london(new Date(r.created_at)), first_name: r.first_name, last_name: r.last_name, phone: r.phone, email: r.email,
+    visa_status: r.visa_status, preferred_day: '', availability: word(r.availability), how_heard: word(r.source), notes: r.message, city: r.city || '',
+  })) };
+}
+
+module.exports = { siteApplicants, linkApplicants, london, WINDOW_DAYS };

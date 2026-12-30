@@ -1015,6 +1015,7 @@ table.t td { padding: 9px 4px; border-bottom: 1px solid var(--line); vertical-al
 .weblinks .linkbtn { color: var(--brand-ink); text-decoration: none; }
 .weboff { margin: 8px 0; }
 .pill.city { background: var(--dark); color: #fff; }  /* applied for another office (Cardiff): can't be missed */
+.pill.site { background: #f15a23; color: #fff; }  /* applied on Link's own website (linkmarketing.org.uk): a LINK booking */
 .webaway { margin: 10px 0 0; }
 .bkinfo > div { padding: 7px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .bkfound { margin-top: 10px; border-radius: 14px; padding: 10px 12px; font-size: 14px; font-weight: 700; background: var(--green-bg); color: var(--green); animation: pop .25s ease; }
