@@ -102,7 +102,14 @@ const CONFIG = {
     // applications alone, so nobody for another office comes onto the card; they reach the team by the website's email. What follows
     // is kept as the second lock, and for the day he asks for an office back: a row that does carry another city (webAway) is marked,
     // says so in its alert, comes off as "Sorted for Cardiff", and is never booked into HOME's 10:00 in one tap.
-    CITIES: ['Slough', 'Cardiff'], HOME: 'Slough',
+    CITIES: ['Slough', 'Cardiff', 'Manchester'], HOME: 'Slough',
+    // Link's own website too (Angad, 30 Dec 2026: on linkmarketing.org.uk's Apply page "there should be two options: Slough, Manchester…
+    // and all the applications should come into the J&L recruitment app"). server/site.js reads that website's list as well
+    // (site.applications) and marks each of its rows 'link'. They come onto the same card, to the same callers, marked LINK: booked
+    // from the card they are a LINK booking (the confirmation, reminder and their page are Link Marketing's). Someone who picked
+    // Manchester there is on the card marked Manchester and is never booked into Slough's 10:00 in one tap (webAway, as above).
+    // The JUSS website's Cardiff and Manchester applicants still never come here (his decision the same day, above).
+    SITES: { link: { key: 'LINK', name: 'Link', co: 'LINK' } },
   },
   // Hyrre (Angad, 27 Oct): its AI caller "Megan" screens Slough's CVs and pencils them into the 10:00; Rubal approves them in Hyrre.
   // At 08:45 and 15:45 (no backups since 2 Dec 2026, no 16:45 since 3 Dec) a scheduled task on Angad's computer reads the approved ones from Hyrre (Rubal's login, look-only) and sends
@@ -278,7 +285,7 @@ const SHEETS = {
   // tries: "No answer" taps. alert_at / stalled_at: their alerts, marked before they go. backfill: applied before switch-on.
   Applicants: ['id', 'created_at', 'site_id', 'applied_at', 'first_name', 'last_name', 'mobile', 'email', 'right_to_work', 'preferred_day',
     'can_start', 'how_heard', 'note', 'status', 'tries', 'tried_at', 'tried_by', 'booking_id', 'closed_at', 'closed_by', 'closed_why',
-    'alert_at', 'stalled_at', 'backfill', 'again_at', 'updated_at', 'city'],
+    'alert_at', 'stalled_at', 'backfill', 'again_at', 'updated_at', 'city', 'site'],
 };
 
 // ───────────────────────── WEB APP ─────────────────────────
@@ -3788,7 +3795,7 @@ function saveBooking(req, u) {
     const baKeep = !own && !!old && truthy(old.ba) && truthy((userById(old.booked_by_id) || {}).active);
     const b = appendRow('Bookings', {
       id: uid(), created_at: nowStr(), booked_by_id: hy || baKeep ? old.booked_by_id : cr.id, booked_by: hy || baKeep ? old.booked_by : cr.name, first_name: first, last_name: last, mobile: mobile,
-      source: hy ? old.source : web ? WEB_SOURCE : source, notes: notes, slot_date: day, slot_time: CONFIG.BOOK_TIME, company: own ? (old && old.company) || (u.company === 'LINK' || u.company === 'JUSS' ? u.company : CONFIG.BOOK_CO) : bookCompany(hy ? null : old, source, notes), status: 'booked', confirm_token: token().slice(0, 24),
+      source: hy ? old.source : web ? WEB_SOURCE : source, notes: notes, slot_date: day, slot_time: CONFIG.BOOK_TIME, company: own ? (old && old.company) || (u.company === 'LINK' || u.company === 'JUSS' ? u.company : CONFIG.BOOK_CO) : ap && ap.site === 'LINK' && !hy ? CONFIG.WEB.SITES.link.co : bookCompany(hy ? null : old, source, notes), status: 'booked', confirm_token: token().slice(0, 24),
       rebook_of: old ? old.id : '', no_whatsapp: old ? old.no_whatsapp : '', updated_at: nowStr(), short_code: bookCode(bookCodes(readTable('Bookings'))),
       // A BA's own (17 Dec): marked, so their messages, page, 22:00 alert and 9:45 follow; a rebook keeps the account they applied to
       ba: own || baKeep ? 'TRUE' : '', account: own || baKeep ? baAccountFor(baKeep ? old.booked_by_id : u.id, f.account) || (old ? old.account || '' : '') : '',
@@ -4240,6 +4247,10 @@ const WEB_WHY = ['Not interested', 'Not suitable', 'Can\'t reach them', 'Already
 function webTeam(list) { return usersAll().filter(u => truthy(u.active) && (list || []).some(e => namedAs(u, e))); }
 /** The office they picked on the website's form: one of CONFIG.WEB.CITIES, else '' (applications from before it asked, and anything else). */
 function webCity(v) { const t = String(v === null || v === undefined ? '' : v).trim().toLowerCase(); return CONFIG.WEB.CITIES.filter(c => c.toLowerCase() === t)[0] || ''; }
+/** Which website they applied on, as kept on their row: 'LINK' for linkmarketing.org.uk, '' for the JUSS website (every row before 30 Dec 2026). */
+function webSite(v) { const s = CONFIG.WEB.SITES[String(v === null || v === undefined ? '' : v).trim().toLowerCase()]; return s ? s.key : ''; }
+/** "the Link website" for a LINK row, "the website" for the rest: how an alert says where they applied. */
+function webWhere(a) { return a.site === 'LINK' ? 'the Link website' : 'the website'; }
 /** Applied for another office than the one Book Appts books into: called by the same people, never booked here in one tap. */
 function webAway(a) { return !!a.city && a.city !== CONFIG.WEB.HOME; }
 /** How someone for another office comes off the card once they've been called and their visit there is arranged. */
@@ -4248,7 +4259,7 @@ function webSorted(a) { return 'Sorted for ' + a.city; }
 function webOut(a) {
   return { id: a.id, applied_at: a.applied_at, added_at: a.created_at, first_name: a.first_name, last_name: a.last_name, mobile: a.mobile, email: a.email,
     right_to_work: a.right_to_work, preferred_day: a.preferred_day, can_start: a.can_start, how_heard: a.how_heard, note: a.note, status: a.status,
-    tries: Number(a.tries || 0), tried_at: a.tried_at, tried_by: a.tried_by, backfill: truthy(a.backfill), again_at: a.again_at, city: a.city || '' };
+    tries: Number(a.tries || 0), tried_at: a.tried_at, tried_by: a.tried_by, backfill: truthy(a.backfill), again_at: a.again_at, city: a.city || '', site: a.site || '' };
 }
 /** The website's applications of the last month, as server/site.js read them: [{ id, at ('yyyy-MM-dd HH:mm', London), first_name,
  *  last_name, phone, email, visa_status, preferred_day, availability, how_heard, notes, city }]. The ones not held yet are added; then
@@ -4257,17 +4268,20 @@ function siteImport(rows) {
   const list = (Array.isArray(rows) ? rows : []).filter(r => r && r.id !== undefined && r.id !== null && String(r.id) !== '').slice(0, 500);
   const p = PropertiesService.getScriptProperties(), held = {}, n = { added: 0, backfill: 0, again: 0, known: 0 };
   readTable('Applicants').forEach(a => { held[a.site_id] = true; });
-  if (p.getProperty('WEB_LIVE_AT') && !list.some(r => !held[String(r.id).slice(0, 40)])) return n;  // nobody new: no lock, nothing written
+  // Each website has its own switch-on moment: the JUSS website's is WEB_LIVE_AT (20 Nov 2026); Link's is set the first time this
+  // runs with its code in (30 Dec 2026), so whoever applied there in the month before comes in quietly, as the JUSS ones did.
+  const liveKey = s => s ? 'WEB_LIVE_AT_' + s : 'WEB_LIVE_AT', sites = [''].concat(Object.keys(CONFIG.WEB.SITES).map(k => CONFIG.WEB.SITES[k].key));
+  if (sites.every(s => p.getProperty(liveKey(s))) && !list.some(r => !held[String(r.id).slice(0, 40)])) return n;  // nobody new: no lock, nothing written
   withLock(() => {
     delete MEMO.Applicants; delete MEMO.Bookings; delete MEMO.Candidates;
     const now = nowStr(), all = readTable('Applicants'), have = {};
     all.forEach(a => { have[a.site_id] = true; });
-    let liveAt = p.getProperty('WEB_LIVE_AT');
-    if (!liveAt) { liveAt = now; p.setProperty('WEB_LIVE_AT', now); }  // switch-on: anything sent before this moment is the back-fill
-    const from = addDays(liveAt.slice(0, 10), -CONFIG.WEB.BACKFILL_DAYS), open = all.filter(a => a.status === 'new');
+    const liveAts = {};
+    sites.forEach(s => { let at = p.getProperty(liveKey(s)); if (!at) { at = now; p.setProperty(liveKey(s), now); } liveAts[s] = at; });  // switch-on: anything sent before this moment is the back-fill
+    const open = all.filter(a => a.status === 'new'), num = r => Number(String(r.id).replace(/^\D+/, ''));
     const text = (v, max) => String(v === null || v === undefined ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
-    list.slice().sort((a, b) => Number(a.id) - Number(b.id)).forEach(r => {
-      const sid = String(r.id).slice(0, 40);
+    list.slice().sort((a, b) => num(a) - num(b)).forEach(r => {
+      const sid = String(r.id).slice(0, 40), site = webSite(r.site), liveAt = liveAts[site], from = addDays(liveAt.slice(0, 10), -CONFIG.WEB.BACKFILL_DAYS);
       if (have[sid]) return;
       const at = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(String(r.at || '')) ? String(r.at) : now;
       if (at.slice(0, 10) < from) return;  // older than the back-fill: never comes in
@@ -4278,7 +4292,7 @@ function siteImport(rows) {
       const back = at < liveAt;
       const a = { id: uid(), created_at: now, site_id: sid, applied_at: at, first_name: first, last_name: last, mobile: mobile, email: text(r.email, 120).toLowerCase(),
         right_to_work: text(r.visa_status, 80), preferred_day: text(r.preferred_day, 30), can_start: text(r.availability, 40), how_heard: text(r.how_heard, 60),
-        note: text(r.notes, 500), status: 'new', tries: '', backfill: back ? 'TRUE' : '', updated_at: now, city: webCity(r.city) };
+        note: text(r.notes, 500), status: 'new', tries: '', backfill: back ? 'TRUE' : '', updated_at: now, city: webCity(r.city), site: site };
       const shut = why => Object.assign(a, { status: 'closed', closed_at: now, closed_by: 'Website', closed_why: why, alert_at: now });
       // The same mobile again while they're still on the card: one person, "applied again" (their newer answers win)
       const same = mobile ? open.filter(o => o.mobile === mobile)[0] : null;
@@ -4351,11 +4365,13 @@ function webAlerts() {
   const forCity = l => CONFIG.WEB.CITIES.map(c => { const x = l.filter(a => webAway(a) && a.city === c); return x.length ? names(x) + ' for ' + c : ''; }).filter(String).join(', ');
   if (live.length === 1) {
     const a = live[0], rtw = a.right_to_work.replace(/\s*\(.*$/, '');
-    if (webAway(a)) notify(callers, '🌐 New website applicant: ' + a.first_name + ' (' + a.city + ')', ['For the ' + a.city + ' office', rtw].filter(String).join(' · ') + '. Tap to call.', 'bookweb');
+    if (webAway(a)) notify(callers, '🌐 New website applicant: ' + a.first_name + ' (' + (a.site === 'LINK' ? 'Link · ' : '') + a.city + ')', [(a.site === 'LINK' ? 'On the Link website, for' : 'For') + ' the ' + a.city + ' office', rtw].filter(String).join(' · ') + '. Tap to call.', 'bookweb');
+    else if (a.site === 'LINK') notify(callers, '🌐 New website applicant: ' + a.first_name + ' (Link)', ['On the Link website', rtw].filter(String).join(' · ') + '. Tap to call and book.', 'bookweb');
     else notify(callers, '🌐 New website applicant: ' + a.first_name, [webCould(a), rtw].filter(String).join(' · ') + '. Tap to call and book.', 'bookweb');
   } else if (live.length) {
     const away = forCity(live);
-    notify(callers, '🌐 ' + live.length + ' website applicants to call', names(live) + ' applied on the website' + (away ? ' (' + away + ')' : '') + '. Tap to call and book them.', 'bookweb');
+    const onLink = live.filter(a => a.site === 'LINK'), where = onLink.length === live.length ? 'the Link website' : 'the website', some = onLink.length && onLink.length < live.length ? names(onLink) + ' on the Link website' : '';
+    notify(callers, '🌐 ' + live.length + ' website applicants to call', names(live) + ' applied on ' + where + ([some, away].filter(String).length ? ' (' + [some, away].filter(String).join('; ') + ')' : '') + '. Tap to call and book them.', 'bookweb');
   }
   if (back.length) {
     notify(callers, '🌐 ' + plural(back.length, 'earlier website applicant') + ' to try', names(back) + ' applied on the website in the last month and the app had no record of ' +
@@ -4363,7 +4379,7 @@ function webAlerts() {
   }
   if (st.length) {
     const to = callers.concat(webTeam(W.STALLED_ALSO));
-    if (st.length === 1) notify(to, '⏰ ' + st[0].first_name + ' applied ' + webAgo(st[0].applied_at, now), webAway(st[0]) ? 'On the website, for ' + st[0].city + '. No call logged yet. Tap to call.' : 'On the website. No call logged and not booked yet. Tap to call.', 'bookweb');
+    if (st.length === 1) notify(to, '⏰ ' + st[0].first_name + ' applied ' + webAgo(st[0].applied_at, now), webAway(st[0]) ? 'On ' + webWhere(st[0]) + ', for ' + st[0].city + '. No call logged yet. Tap to call.' : 'On ' + webWhere(st[0]) + '. No call logged and not booked yet. Tap to call.', 'bookweb');
     else notify(to, '⏰ ' + st.length + ' website applicants still waiting', names(st) + (forCity(st) ? ' (' + forCity(st) + ')' : '') + ': no call logged and not booked yet. Tap to call.', 'bookweb');
   }
 }

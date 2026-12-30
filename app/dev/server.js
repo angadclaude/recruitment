@@ -147,9 +147,13 @@ ready.then(gas => http.createServer(async (req, res) => {
     }
     if (u.pathname === '/dev/site' && req.method === 'POST') {  // Vercel's 5-minute read of the website's applications (server/site.js), as api/cron.js runs it
       // b.rows = the website's list as its table holds it ({ id, created_at (ISO), first_name, last_name, phone, email, visa_status, preferred_day,
-      // availability, how_heard, additional_notes }); b.fail = the list can't be read
+      // availability, how_heard, additional_notes }); b.fail = the list can't be read. b.link = the Link website's list the same way
+      // ({ id, created_at, first_name, last_name, phone, email, visa_status, availability, source, message, city }); none = no such list
       const b = await body(req);
-      const sql = () => (b.fail ? Promise.reject(new Error(b.fail)) : Promise.resolve((b.rows || []).map(r => Object.assign({}, r, { created_at: new Date(r.created_at) }))));
+      const dated = l => l.map(r => Object.assign({}, r, { created_at: new Date(r.created_at) }));
+      const sql = s => (/from site\.applications/.test([].concat(s).join(' '))
+        ? (b.link ? Promise.resolve(dated(b.link)) : Promise.reject(new Error('relation "site.applications" does not exist')))
+        : (b.fail ? Promise.reject(new Error(b.fail)) : Promise.resolve(dated(b.rows || []))));
       const out = await require('../../server/site').siteApplicants({ call: (fn, ...args) => gas.run(fn, args) }, sql);
       res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ out: out === undefined ? null : JSON.parse(JSON.stringify(out)) }));
     }

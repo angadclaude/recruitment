@@ -268,6 +268,35 @@ async function site() {
   ok(fourth.read === 3 && fourth.added === 1 && rows2.length === 3 && city('Sam') === 'Slough' && !city('New') && !city('Earlier') &&
     !rows2.some(r => r.first_name === 'Cerys' || r.first_name === 'Manny' || r.first_name === 'Other') && (await print()) === withCity,
     'website applicants: once the form asks which city, only Slough\'s are read (' + JSON.stringify(fourth) + '): Cardiff\'s and Manchester\'s never reach this app; earlier ones have no city; still nothing written');
+  // Link's own website (30 Dec 2026): its list (schema site, built as Link Website/lib/apply.js builds it) is read beside the JUSS one.
+  // Until now this database had none: every read above carried on without it. First the list as it was before Link's form asked
+  // which office, then with the office.
+  ok(/site\.applications/.test(String(fourth.link)), 'Link website applicants: a database with no Link list says so, and the JUSS website\'s are still read (' + String(fourth.link).slice(0, 48) + ')');
+  await db.db.exec(`create schema if not exists site;
+    create table site.applications (id bigserial primary key, created_at timestamptz not null default now(), first_name text not null, last_name text not null default '',
+      email text not null, phone text not null, over_18 boolean not null, visa_status text not null, programme text not null default '', availability text not null default '',
+      source text not null default '', message text not null default '', ip_hash text, emailed_at timestamptz, email_error text);
+    insert into site.applications (created_at, first_name, last_name, email, phone, over_18, visa_status, availability, source, message) values
+      (now() - interval '50 days', 'long', 'ago', 'long@example.net', '07700 900601', true, 'British Citizen', '', '', ''),
+      (now(), 'lina', 'link', 'lina@example.net', '07700 900602', true, 'Settled Status', '2weeks', 'word-of-mouth', 'Hi there');`);
+  const lprint = async () => JSON.stringify(await sql`select * from site.applications order by id`);
+  const lbefore = await lprint();
+  const fifth = await siteApplicants(rt, sql), sixth = await siteApplicants(rt, sql);
+  await db.db.exec(`alter table site.applications add column if not exists city text not null default '';
+    insert into site.applications (first_name, last_name, email, phone, over_18, visa_status, city) values ('manny', 'manchester', 'm@example.net', '07700 900603', true, 'British Citizen', 'Manchester');`);
+  const lmid = await lprint();
+  const seventh = await siteApplicants(rt, sql);
+  const rows3 = await rt.withDb(async q => {
+    const t = (await q("select headers from jl.tabs where name = 'Applicants'"))[0];
+    return (await q("select vals from jl.rows where tab = 'Applicants' order by pos")).map(r => Object.fromEntries(t.headers.map((h, i) => [h, r.vals[i]])));
+  });
+  const lina = rows3.find(r => r.first_name === 'Lina'), manny = rows3.find(r => r.first_name === 'Manny');
+  ok(fifth.link === 1 && fifth.added === 1 && sixth.added + sixth.backfill + sixth.again + sixth.known === 0 && seventh.link === 2 && seventh.added === 1 && rows3.length === 5 && !rows3.some(r => r.first_name === 'Long'),
+    'Link website applicants: the last month of Link\'s list is read too, each person once (' + JSON.stringify(fifth) + ')');
+  ok(lina && lina.site === 'LINK' && lina.site_id === 'L2' && lina.mobile === '07700900602' && lina.can_start === 'Within 2 weeks' && lina.how_heard === 'Word of Mouth' && lina.note === 'Hi there' && !lina.city &&
+    manny && manny.site === 'LINK' && manny.city === 'Manchester' && rows3.find(r => r.first_name === 'Sam').site === '' && rows3.find(r => r.first_name === 'New').site_id === '4',
+    'Link website applicants: marked LINK and numbered apart from the JUSS website\'s (L2 beside 4), with the office they picked once the form asks; the JUSS ones are as they were');
+  ok(lbefore !== lmid && (await lprint()) === lmid, 'Link website applicants: Link\'s own list is only ever read: not one of its rows changed');
   await rt.stop(); await db.end();
 }
 
