@@ -24,10 +24,14 @@ async function siteApplicants(rt, sql) {
   let rows;
   try {
     try {
-      // city (29 Dec 2026): the form asks Slough or Cardiff. The website saves a Cardiff applicant under its own origin, so that this
-      // app only ever saw them once it could say which office they're for (Code.gs: webAway). Both are read here.
+      // This app is for Slough only (Angad, 30 Dec 2026: "keep the J&L recruitment app for now, only for Slough… and no Cardiff as well";
+      // Manchester gets an app of its own). The website's form asks which city (Slough, Cardiff, Manchester) and saves an applicant for
+      // another office under an origin of their own ('website-cardiff', 'website-manchester'): **only 'website' is read here**, so nobody
+      // for another office ever reaches the call card. They reach the team by the website's email. (From the evening of 29 Dec to 30 Dec
+      // 'website-cardiff' was read too and shown marked; nobody applied for Cardiff in that time.) city still comes with each row:
+      // Slough, or '' from before the form asked.
       rows = await sql`select id::text as id, created_at, first_name, last_name, phone, email, visa_status, preferred_day, availability, how_heard, additional_notes, city
-        from jsite.applications where origin in ('website', 'website-cardiff') and created_at > now() - ${WINDOW_DAYS + ' days'}::interval order by id`;
+        from jsite.applications where origin = 'website' and created_at > now() - ${WINDOW_DAYS + ' days'}::interval order by id`;
     } catch (e) {
       // A copy of the list from before the form asked which city: read as it always was, and nobody has a city
       if (!/column "?city"? does not exist/i.test(String((e && e.message) || e))) throw e;

@@ -250,11 +250,13 @@ async function site() {
     'website applicants: kept under the application\'s own number on the website\'s list, with what they said on the form');
   ok(before !== mid && (await print()) === mid, 'website applicants: the website\'s own list is only ever read: not one of its rows changed');
   // Which city (29 Dec 2026). Everything above ran on the list as it was before the form asked (no city column): read as it always was.
-  // Now the column the website adds, a Slough applicant, and a Cardiff one (saved by the website under its own origin)
+  // Now the column the website adds, a Slough applicant, and one each for Cardiff and Manchester (saved by the website under origins
+  // of their own). This app is for Slough only (Angad, 30 Dec 2026): only Slough's is read
   await db.db.exec(`alter table jsite.applications add column if not exists city text not null default '';
     insert into jsite.applications (first_name, last_name, email, phone, visa_status, city, origin) values
       ('sam', 'slough', 'sam@example.net', '07700 900505', 'British Citizen', 'Slough', 'website'),
       ('cerys', 'cardiff', 'cerys@example.net', '07700 900506', 'British Citizen', 'Cardiff', 'website-cardiff'),
+      ('manny', 'manchester', 'manny@example.net', '07700 900508', 'British Citizen', 'Manchester', 'website-manchester'),
       ('other', 'origin', 'other@example.net', '07700 900507', 'British Citizen', 'Cardiff', 'somewhere-else');`);
   const withCity = await print();
   const fourth = await siteApplicants(rt, sql);
@@ -263,9 +265,9 @@ async function site() {
     return (await q("select vals from jl.rows where tab = 'Applicants' order by pos")).map(r => Object.fromEntries(t.headers.map((h, i) => [h, r.vals[i]])));
   });
   const city = n => (rows2.find(r => r.first_name === n) || {}).city;
-  ok(fourth.read === 4 && fourth.added === 2 && rows2.length === 4 && city('Sam') === 'Slough' && city('Cerys') === 'Cardiff' && !city('New') && !city('Earlier') && !rows2.some(r => r.first_name === 'Other') &&
-    (await print()) === withCity,
-    'website applicants: once the form asks which city, Slough\'s and Cardiff\'s are both read, each with their city (' + JSON.stringify(fourth) + '); earlier ones have none; still nothing written');
+  ok(fourth.read === 3 && fourth.added === 1 && rows2.length === 3 && city('Sam') === 'Slough' && !city('New') && !city('Earlier') &&
+    !rows2.some(r => r.first_name === 'Cerys' || r.first_name === 'Manny' || r.first_name === 'Other') && (await print()) === withCity,
+    'website applicants: once the form asks which city, only Slough\'s are read (' + JSON.stringify(fourth) + '): Cardiff\'s and Manchester\'s never reach this app; earlier ones have no city; still nothing written');
   await rt.stop(); await db.end();
 }
 
