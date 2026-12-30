@@ -766,9 +766,10 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   const samB2 = samA && await api(jess, 'saveBooking', { booking: { first_name: 'Sam', last_name: 'Taylor', mobile: '07700900404', slot_date: '2026-11-05', source: 'Teamtailor', applicant_id: samA.id } });
   ok(!!samA && samB2.source === 'Website' && samB2.booked_by === 'Jess Grace' && !(await webOf(jess)).some(a => a.first_name === 'Sam'),
     'a booking made from the list and cancelled (a mis-tap; they pulled out): back on the list; booked again from it → "Website" again');
-  // Which city (Angad, 29 Dec 2026). The website's form asks Slough or Cardiff, and the same team calls both ("Slough team"). Someone for
-  // Cardiff is in the alerts and on the card, marked, and is never booked into Slough's 10:00 by one tap. (/dev/run webAlerts, not
-  // keepWarm: only the applicants' alerts are wanted at these times.)
+  // Which city (Angad, 29 Dec 2026). The website's form asks which office. Since 30 Dec 2026 this app is for Slough only: the timer
+  // reads Slough's applications alone (server/site.js; backend.js checks that), so no row for another office arrives. These checks
+  // hand the app such a row directly, to keep the second lock tested: it is marked, alerted with its city, and is never booked into
+  // Slough's 10:00 by one tap. (/dev/run webAlerts, not keepWarm: only the applicants' alerts are wanted at these times.)
   await setTime('2026-11-04T11:00:00+00:00');
   LIST.push(appl(111, '2026-11-04T11:00:00Z', 'cerys', 'evans', '07700 900407', { city: 'cardiff' }));
   w0 = (await getJson('/dev/pushes')).length;

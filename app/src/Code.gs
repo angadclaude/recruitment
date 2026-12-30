@@ -97,9 +97,11 @@ const CONFIG = {
     CARD_DAYS: 14,      // off the card after this, whatever happened (the same blanket rule as a missed Day 1 on Chase)
     KEEP_DAYS: 180,     // the app's copy is deleted this long after they applied: before the website's own 6 months, so it never outlives it
     BACKFILL_DAYS: 30,  // at switch-on: the last month's with no record in the app come in quietly (one summary alert)
-    // Which office they applied for: the website's form asks since 29 Dec 2026 (Slough or Cardiff). Book Appts books HOME's 10:00, so
-    // someone for another city is called by the same people (Angad, 29 Dec: "Slough team") but never booked in one tap: their row and
-    // their alert say the city, and they come off the card as "Sorted for Cardiff".
+    // Which office they applied for: the website's form asks since 29 Dec 2026 (Slough, Cardiff; Manchester since 30 Dec).
+    // **This app is for Slough only (Angad, 30 Dec 2026: "only for Slough… and no Cardiff as well").** server/site.js reads Slough's
+    // applications alone, so nobody for another office comes onto the card; they reach the team by the website's email. What follows
+    // is kept as the second lock, and for the day he asks for an office back: a row that does carry another city (webAway) is marked,
+    // says so in its alert, comes off as "Sorted for Cardiff", and is never booked into HOME's 10:00 in one tap.
     CITIES: ['Slough', 'Cardiff'], HOME: 'Slough',
   },
   // Hyrre (Angad, 27 Oct): its AI caller "Megan" screens Slough's CVs and pencils them into the 10:00; Rubal approves them in Hyrre.
