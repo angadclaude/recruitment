@@ -4090,6 +4090,10 @@ function hyrreImport(req) {
     const codes = bookCodes(rows);
     moved.length = 0;
     rows.filter(b => b.hyrre_id).forEach(b => { mine[keyOf(b.hyrre_id, b.slot_date)] = b; });
+    // Nobody approved at all, with several still to come here: the read is broken, not the diary (29 Dec 2026: Hyrre rebuilt its list,
+    // the pull read 0 and took 12 bookings off). Nothing is changed.
+    const toCome = rows.filter(b => b.hyrre_id && b.status === 'booked' && b.slot_date >= today && b.slot_date >= w.from && b.slot_date <= w.to && !bookingOver(b)).length;
+    if (toCome >= 3 && !items.some(x => x.approval === 'approved')) throw new Error('Hyrre\'s list has nobody approved, but ' + toCome + ' bookings are still to come. Nothing was changed: check how Hyrre is being read.');
     items.forEach(x => {
       const day = String(x.date || ''), id = String(x.id || '').slice(0, 40);
       if (!id || !isDay(day) || x.approval !== 'approved' || x.archived || x.active === false) return;  // pencilled in, declined, archived

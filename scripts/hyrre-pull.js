@@ -15,6 +15,9 @@
   if (!r.ok) return { ok: false, error: 'Hyrre answered ' + r.status };
   const j = await r.json(), apps = Array.isArray(j) ? j : (j.results || []);
   if (!Array.isArray(j) && j.next) return { ok: false, error: 'Hyrre sent more than one page; the snippet needs to read them all.' };
+  // Hyrre rebuilt this list on 29 Dec 2026: no appointment details in it any more, so this read finds nobody. Say so, send nothing
+  // (scripts/hyrre-sync.js send is the way in now).
+  if (apps.length && !apps.some(a => 'first_appointment' in a)) return { ok: false, error: 'Hyrre changed its list: no appointment details in it. Nothing was sent. Use scripts/hyrre-sync.js send.' };
   // Only what J&L needs: no emails, no call notes beyond the "Booked by …" line, no recordings
   const items = apps.filter(a => a.first_appointment && a.pipeline === Number(PIPELINE)).map(a => {
     const fa = a.first_appointment, st = a.screening_stage_state || {};
