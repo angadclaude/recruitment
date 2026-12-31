@@ -1,4 +1,4 @@
-window.APP_VERSION = '4e61bd6a';
+window.APP_VERSION = '5338a692';
 
 (function () {
 'use strict';
@@ -927,9 +927,15 @@ function renderBooked(w, keepScroll) {
   // In their calendar for 90 minutes, the long end of "approximately 60–90 minutes"
   const end = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + 90, pad = n => String(n).padStart(2, '0');
   const ymd = w.slot_date.replace(/-/g, ''), t0 = time.replace(':', '') + '00', t1 = pad(Math.floor(end / 60)) + pad(end % 60) + '00';
-  const gcal = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(ba ? 'Interview' + (brand ? ' – ' + brand : '') : 'Meet the team – ' + brand) +
+  const evTitle = ba ? 'Interview' + (brand ? ' – ' + brand : '') : 'Meet the team – ' + brand;
+  const evDesc = 'Office wear / smart casual. No documents needed.' + (ba ? '' : ' Arrive 10 minutes early.');
+  const gcal = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(evTitle) +
     '&dates=' + ymd + 'T' + t0 + '/' + ymd + 'T' + t1 + '&ctz=Europe/London&location=' + encodeURIComponent(office.address) +
-    '&details=' + encodeURIComponent('Office wear / smart casual. No documents needed.' + (ba ? '' : ' Arrive 10 minutes early.'));
+    '&details=' + encodeURIComponent(evDesc);
+  // Apple / Outlook download too, as the BA Academy page has (Angad, 31 Dec 2026: "so it drops into any phone's calendar like my bank")
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//LINK x JUSS//Recruitment//EN', 'BEGIN:VEVENT', 'UID:' + BOOT.k + '@recruit',
+    'DTSTAMP:' + ymd + 'T000000', 'DTSTART:' + ymd + 'T' + t0, 'DTEND:' + ymd + 'T' + t1, 'SUMMARY:' + evTitle,
+    'LOCATION:' + office.address.replace(/,/g, '\\,'), 'DESCRIPTION:' + evDesc, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
   const sec = (icon, title) => '<section class="evsec"><div class="evsec-h"><span>' + icon + '</span>' + title + '</div>';
   $app.innerHTML = '<div class="wl wl-' + (ba ? 'BA' : co) + '">' +
     '<div class="wl-hero">' + FX + (ba ? '' : '<img class="wl-logo" src="' + LOGOS[co] + '" alt="' + h(brand) + '">') +
@@ -938,11 +944,19 @@ function renderBooked(w, keepScroll) {
     sec('📅', 'When and where') + '<div class="qcard"><div class="wl-date">' + h(fmtLong(w.slot_date)) + '</div>' +
     '<div class="wl-time">⏰ ' + (ba ? 'Please come in for ' : '') + h(fmt12(time)) + ' · approximately 60–90 minutes</div><p>📍 ' + h(office.address) + '<br><span class="muted small">2 mins from Slough station · exit from platform 5</span></p>' +
     '<div class="row"><a class="btn sm" href="' + h(office.maps) + '" target="_blank" rel="noopener">🗺️ Google Maps</a>' +
-    '<a class="btn ghost sm" href="' + h(gcal) + '" target="_blank" rel="noopener">📅 Add to calendar</a></div></div></section>' +
+    '<a class="btn ghost sm" href="' + h(gcal) + '" target="_blank" rel="noopener">📅 Google Calendar</a>' +
+    '<a class="btn ghost sm" id="ics" href="#" download="appointment.ics">🍏 Apple / Outlook</a></div></div></section>' +
     sec('✅', 'Good to know') + '<div class="wl-bring"><div><span>👔</span>Office wear / smart casual</div><div><span>📄</span>No documents needed yet</div>' +
     '<div><span>🚗</span>Parking right outside the main entrance</div>' + (ba ? '' : '<div><span>⏰</span>Arrive 10 minutes early</div>') + '</div></section>' +
     '<p class="center muted small" style="margin:18px 0 110px">Questions? Just reply to the message' + (w.booker ? ' from ' + h(w.booker) : '') + ' 💬</p>' +
     '<div class="wl-cta" id="cta"></div></div>';
+  const icsA = document.getElementById('ics');
+  if (icsA) icsA.onclick = e => {
+    e.preventDefault();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' })); a.download = 'appointment.ics';
+    document.body.appendChild(a); a.click(); a.remove();
+  };
   const cta = document.getElementById('cta');
   // The day has been and gone (and they didn't come): nothing to confirm, and never "locked in" for a day that's passed
   const gone = !w.came && (days < 0 || !!w.over);
@@ -1244,8 +1258,8 @@ function boot() {
     };
     setTimeout(open, 300);
   } else if (BOOT.cid === 'bookweb') {
-    // From "🌐 New website applicant" / "⏰ … still waiting": Book Appts, where they're the top card
-    BOOT.cid = ''; nav(canBook() ? 'book' : S.tab, {}, false);
+    // From "🌐 New website applicant" / "⏰ … still waiting": Book Appts, where they're the top card (Satpal looks + can send the invite, 31 Dec)
+    BOOT.cid = ''; nav(bookSee() ? 'book' : S.tab, {}, false);
   } else if (BOOT.cid) { const id = BOOT.cid; BOOT.cid = ''; nav('cand', { id: id }, true); } else nav(S.tab, {}, false);
   stopTimer();
   S.lastPoll = Date.now();
@@ -4474,6 +4488,7 @@ function webInvite(a) {
 }
 function webRow(a) {
   const uk = !!ukMobile(a.mobile), day = webDay(a), rtw = String(a.right_to_work || '').replace(/\s*\(.*$/, ''), ok = /citizen|settled/i.test(rtw), away = webAway(a);
+  const acts = canBook();  // Satpal (look-only, 17 Dec) can send the invite but not book, close or change (Angad, 31 Dec): Call + WhatsApp only
   const when = ts => (String(ts).slice(0, 10) === S.me.today ? '' : fmt(String(ts).slice(0, 10)) + ' ') + String(ts).slice(11, 16);
   const sub = [a.preferred_day ? (/^as soon as/i.test(a.preferred_day) ? 'As soon as possible' : 'Could come ' + a.preferred_day) : '',
     a.can_start ? 'can start ' + a.can_start.charAt(0).toLowerCase() + a.can_start.slice(1) : '', a.how_heard ? 'heard: ' + a.how_heard : ''].filter(String).join(' · ');
@@ -4491,19 +4506,19 @@ function webRow(a) {
       (a.again_at ? '<span class="pill blue">↩️ Applied again ' + h(webAgo(a.again_at)) + '</span>' : '') +
       (a.came_on ? '<span class="pill amber">⚠️ Came in ' + h(fmt(a.came_on)) + '</span>' : '') + '</div></div></div>' +
     (a.booked_for ? '<p class="hint weboff">📅 Already booked for ' + h(fmt(a.booked_for.slot_date)) + ' (by ' + h(String(a.booked_for.by).split(' ')[0]) + '). Nothing to do.</p>' +
-        '<button type="button" class="btn ghost sm" data-webdone="' + h(a.id) + '">✓ Take off this list</button>'
+        (acts ? '<button type="button" class="btn ghost sm" data-webdone="' + h(a.id) + '">✓ Take off this list</button>' : '')
       : '<div class="webbtns"><a class="btn ghost sm" href="tel:' + h(a.mobile) + '">📞 Call</a>' +
           '<a class="btn wa sm" href="https://wa.me/' + h(intlNo(a.mobile)) + (away ? '' : '?text=' + h(encodeURIComponent(webInvite(a)))) + '" target="_blank" rel="noopener">💬 WhatsApp</a></div>' +
-        (away ? '<p class="hint webaway">📍 Applied for <b>' + h(a.city) + '</b>, not ' + h(bookCfg().webHome || 'Slough') + '. Call them as usual. They aren\'t booked into ' + h(bookCfg().webHome || 'Slough') + '\'s ' + h(bookCfg().time) + ' from here.</p>' +
-            '<button type="button" class="btn block webbook" data-webaway="' + h(a.id) + '">✅ Sorted for ' + h(a.city) + '</button>'
-          : '<button type="button" class="btn block webbook" data-webbook="' + h(a.id) + '">📅 ' + (uk ? 'Book ' + h(fmt(day)) + ' · ' + h(bookCfg().time) : 'Fix the number and book') + '</button>') +
-        '<div class="weblinks"><button type="button" class="linkbtn" data-webday="' + h(a.id) + '">' + (away ? 'Book into ' + h(bookCfg().webHome || 'Slough') + ' instead' : 'Other day') + '</button>' +
-          '<button type="button" class="linkbtn" data-webtry="' + h(a.id) + '">No answer</button>' +
-          '<button type="button" class="linkbtn" data-webno="' + h(a.id) + '">Not going ahead</button></div>') +
+        (away ? '<p class="hint webaway">📍 Applied for <b>' + h(a.city) + '</b>, not ' + h(bookCfg().webHome || 'Slough') + '. Call them as usual. They aren\'t booked into ' + h(bookCfg().webHome || 'Slough') + '\'s ' + h(bookCfg().time) + ' from here.</p>' : '') +
+        (acts ? (away ? '<button type="button" class="btn block webbook" data-webaway="' + h(a.id) + '">✅ Sorted for ' + h(a.city) + '</button>'
+            : '<button type="button" class="btn block webbook" data-webbook="' + h(a.id) + '">📅 ' + (uk ? 'Book ' + h(fmt(day)) + ' · ' + h(bookCfg().time) : 'Fix the number and book') + '</button>') +
+          '<div class="weblinks"><button type="button" class="linkbtn" data-webday="' + h(a.id) + '">' + (away ? 'Book into ' + h(bookCfg().webHome || 'Slough') + ' instead' : 'Other day') + '</button>' +
+            '<button type="button" class="linkbtn" data-webtry="' + h(a.id) + '">No answer</button>' +
+            '<button type="button" class="linkbtn" data-webno="' + h(a.id) + '">Not going ahead</button></div>' : '')) +
     '</div>';
 }
 function webCard() {
-  const l = canBook() ? webList() : [], n = webToCall().length;
+  const l = (canBook() || bookLook()) ? webList() : [], n = webToCall().length;
   if (!l.length) return '';
   return '<div class="card webcard" id="webcard"><div class="webh"><b>🌐 Website applicants to call</b>' + (n ? '<span class="webn">' + n + '</span>' : '') + '</div>' +
     l.map(webRow).join('') +

@@ -1362,7 +1362,7 @@ function bundle(req, u) {
   out.today = todayStr();  // an app left open overnight asks for "me" again when this moves on (11 Nov: Monday's reminders said "tomorrow")
   if (bookAny(u) || bookView(u)) out.bookings = bookingList(req, u).items;  // the booking team: who's booked for the presentations; a booker or presenter: their own (17 Dec); named to look (bookView): everyone's
   if (bookSee(u)) out.hyrre = hyrreInfo();  // …and Hyrre's last pull
-  if (canBook(u)) out.applicants = webApplicants(u);  // …and who applied on the website and is still to call (Book Appts' top card)
+  if (canBook(u) || bookView(u)) out.applicants = webApplicants(u);  // …and who applied on the website and is still to call (Book Appts' top card; Satpal looks and can send the invite, 31 Dec)
   // The number on the Chase tab: this week's people to chase (nothing is carried over from earlier weeks since 11 Nov: chaseCarry stays 0)
   const cw = weekEnding(todayStr()), now = chaseNow(u);
   out.chase = now.length;
@@ -4386,7 +4386,7 @@ function webAlerts() {
 /** Book Appts' top card (the booking team): everyone still to call, newest first, for CARD_DAYS from the day they came onto it.
  *  booked_for: their mobile already has a booking to come (the form, or Megan in Hyrre). came_on: that mobile has checked in before. */
 function webApplicants(u) {
-  if (!canBook(u)) return [];
+  if (!canBook(u) && !bookView(u)) return [];  // the booking team, and Satpal to look + send the invite (31 Dec); applicantAction / saveBooking still refuse him
   const today = todayStr(), from = addDays(today, 1 - CONFIG.WEB.CARD_DAYS);
   const rows = readTable('Applicants').filter(a => a.status === 'new' && String(a.created_at).slice(0, 10) >= from);
   if (!rows.length) return [];

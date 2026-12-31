@@ -95,9 +95,9 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   // logins. Just put that as a rule." Three are on the booking team. Satpal isn't: he's sent what they're sent, to look at, and can't change it
   const satBun = await api(satpal, 'bundle', {}), meS0 = await api(satpal, 'me'), meJ0 = await api(jess, 'me'), meF0 = await api(fiza, 'me');
   ok(meS0.bookView === true && !meJ0.bookView && !meF0.bookView && !meS0.bookOwn && !meS0.bookTeam.some(t => t.name === 'Satpal Oshan') &&
-    JSON.stringify(satBun.bookings.map(b => b.id).sort()) === JSON.stringify(jb.bookings.map(b => b.id).sort()) && 'hyrre' in satBun && satBun.applicants === undefined &&
+    JSON.stringify(satBun.bookings.map(b => b.id).sort()) === JSON.stringify(jb.bookings.map(b => b.id).sort()) && 'hyrre' in satBun && JSON.stringify(satBun.applicants) === JSON.stringify(jb.applicants) &&
     (await api(satpal, 'bookingList', {})).items.length === 3,
-    'the rule: Satpal (an admin named to look, not on the booking team) is sent the same 3 bookings as Jess and Hyrre\'s last pull; not the website applicants');
+    'the rule: Satpal (an admin named to look, not on the booking team) is sent the same 3 bookings, Hyrre\'s last pull, and the website applicants to look at + invite (31 Dec); still look-only for booking');
   const sNo = [await refused(satpal, 'bookingAction', { id: sam.id, act: 'yes' }), await refused(satpal, 'bookingAction', { id: sam.id, act: 'cancel' }),
     await refused(satpal, 'bookingAction', { id: sam.id, act: 'sent', kind: 'confirm', via: 'whatsapp' }), await refused(satpal, 'saveBooking', { booking: Object.assign({}, sam, { slot_date: '2026-10-28' }) })];
   const samNow = (await api(jess, 'bookingList', {})).items.find(b => b.id === sam.id);
@@ -358,7 +358,9 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
     await lp.evaluate(() => document.body.dataset.co) === 'JUSS', 'her page: "You\'re booked in, Leah 🎉", Thursday 29 October · 10:00 AM, where, Maps + calendar, JUSS look');
   const cal = await lp.getAttribute('a[href*="calendar.google.com"]', 'href');
   ok(/10:00 AM · approximately 60–90 minutes/.test(lpt) && /dates=20261029T100000\/20261029T113000/.test(cal),
-    'how long: "approximately 60–90 minutes" (Angad, 23 Oct; was 1–2 hours), and Add to calendar books 10:00–11:30');
+    'how long: "approximately 60–90 minutes" (Angad, 23 Oct; was 1–2 hours), and the calendar books 10:00–11:30');
+  ok(/📅 Google Calendar/.test(lpt) && /🍏 Apple \/ Outlook/.test(lpt) && await lp.getAttribute('#ics', 'download') === 'appointment.ics',
+    'the booked page offers Apple / Outlook too (31 Dec): a 🍏 .ics download beside 📅 Google Calendar, so it drops into any phone\'s calendar');
   await shot(lp, 'b9-booked-page', true);
   await lp.click('#conf'); await lp.waitForSelector('.wl-done');
   ok(/locked in\. See you Thursday at 10:00 AM/.test(await lp.textContent('.wl-done')), 'tap 🔒 Confirm I\'m coming → "✅ You\'re locked in. See you Thursday at 10:00 AM! 🔥"');
@@ -594,8 +596,8 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   const webOf = async tok => (await api(tok, 'bundle', {})).applicants;
   const heads = l => l.map(p => p.body.headings.en);
   const tab = async () => { const t = await getJson('/dev/sheet?name=Applicants'); return t.slice(1).map(r => Object.fromEntries(t[0].map((k, i) => [k, r[i] === undefined || r[i] === null ? '' : String(r[i])]))); };
-  ok(JSON.stringify(await webOf(jess)) === '[]' && (await api(fiza, 'bundle', {})).applicants === undefined && (await api(satpal, 'bundle', {})).applicants === undefined,
-    'before anyone applies: an empty list for the booking team, and none at all for anyone else (a booker; an admin who isn\'t on the booking team)');
+  ok(JSON.stringify(await webOf(jess)) === '[]' && JSON.stringify((await api(satpal, 'bundle', {})).applicants) === '[]' && (await api(fiza, 'bundle', {})).applicants === undefined,
+    'before anyone applies: an empty list for the booking team and for Satpal (look-only, who can send the invite), and none at all for a booker');
   // Switch-on: the last month's come in quietly, without anyone the team already got to (a check-in, a booking) or anyone older
   const LIST = [
     appl(101, '2026-09-20T10:00:00Z', 'Too', 'Old', '07700 900401'),
@@ -723,6 +725,15 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
       '2 for Friday and we’ll book you in ✅\n\n' +
       '— Rubal, JUSS Marketing',
     '📞 Call rings his mobile; 💬 WhatsApp carries the invite (31 Dec): application received, the next two open days, reply 1 or 2, signed by whoever sends it');
+  const stp = await as(satpal, APP + 'index.html?c=bookweb');
+  await stp.waitForSelector('#webcard .webrow');
+  const stWa = await stp.getAttribute('.webrow:has-text("Sam Taylor") a.btn.wa', 'href');
+  ok(await stp.getAttribute('.webrow:has-text("Sam Taylor") .webbtns a.btn.ghost', 'href') === 'tel:07700900404' && /^https:\/\/wa\.me\/447700900404\?text=/.test(stWa) &&
+    /applying to JUSS Marketing/.test(textOf(stWa)) && /— Satpal, JUSS Marketing$/.test(textOf(stWa)) &&
+    !(await stp.$('.webrow:has-text("Sam Taylor") [data-webbook]')) && !(await stp.$('.webrow:has-text("Sam Taylor") [data-webtry]')) && !(await stp.$('.webrow:has-text("Sam Taylor") [data-webno]')) &&
+    !(await stp.$('.webrow:has-text("Sam Taylor") [data-webday]')) && !(await stp.$('#webcard [data-webdone]')),
+    'Satpal (look-only) sees the applicants card with 📞 Call and 💬 WhatsApp (signed Satpal), but no Book / Other day / No answer / Not going ahead / Take off');
+  await stp.context().close();
   const leahT = await rowText('Leah Brown'), omarT = await rowText('Omar Aziz'), lenaT = await rowText('Lena Fox'), devT = await rowText('Dev Rao'), amiraT = await rowText('Amira Hassan');
   ok(/1 h ago/.test(leahT) && /Could come Wednesday/.test(leahT) && /📅 Book Wed 11 Nov · 10:00/.test(leahT) && /⚠️ Came in Thu 29 Oct/.test(leahT),
     'Leah picked Wednesday and today is Wednesday: the button books next Wednesday, never today; "⚠️ Came in Thu 29 Oct" says she\'s been in before');
