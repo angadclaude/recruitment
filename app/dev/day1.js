@@ -61,6 +61,10 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   await ev(`(() => { const rows = ${JSON.stringify(rows)};
     rows.forEach(r => appendRow('Candidates', Object.assign({ created_at: nowStr(), week_ending: weekEnding(r.attended_date), over18: 'Yes', rtw: 'British or Irish citizen', in_room: 'TRUE', rag: 'G', stars: '4', company: 'JUSS' }, r)));
     delete MEMO.Candidates; return rows.length; })()`);
+  // …and one more of Bo's who starts next Monday (for the To onboard box: it lists the week on screen only)
+  await ev(`(() => { appendRow('Candidates', { id: 'd1g', created_at: nowStr(), attended_date: '2026-11-19', week_ending: weekEnding('2026-11-19'), full_name: 'Gus Gray', first_name: 'Gus', last_name: 'Gray',
+    mobile: '07700900306', email: 'gus@example.com', over18: 'Yes', rtw: 'British or Irish citizen', in_room: 'TRUE', rag: 'G', stars: '4', company: 'JUSS', booker_id: ${JSON.stringify(idOf('Bo Booker'))}, booker_name: 'Bo Booker',
+    outcome: 'Academy booked', academy_date: '2026-11-30', outcome_by: 'Bo Booker', outcome_at: '2026-11-19 15:00', offer_sent_at: '2026-11-19 15:05' }); delete MEMO.Candidates; return 1; })()`);
   const cand = id => api(admin, 'getCandidate', { id });
   const dropsLogged = async () => Number(await ev('readTable("Log").filter(l => l.action === "day1_dropped").length'));
   ok((await api(admin, 'academyList', {})).items.filter(c => c.academy_date === '2026-11-23').length === 6, 'six starters booked for today, Monday 23 November: three of Bo\'s, three of Nia\'s');
@@ -83,6 +87,16 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
 
   console.log('🚫 Dropped out: asked on a sheet that waits');
   ok((await p.textContent(dropB('d1b'))).trim() === '🚫 Dropped out' && (await rowIds(p)).join() === 'd1a,d1b,d1c,d1d,d1e,d1f', 'Monday\'s list on the first phone: each booker\'s three together, 🚫 Dropped out on every row');
+  // 🚀 To onboard is the week on screen's (31 Dec 2026: it listed every future starter on every week)
+  const onb = pg => pg.$$eval('.onbq .nm', b => b.map(x => x.dataset.cand).join());
+  ok(/To onboard · 6/.test(await p.innerText('.onbq')) && (await onb(p)) === 'd1a,d1b,d1c,d1d,d1e,d1f',
+    'this week on screen: "🚀 To onboard · 6", the six starting this week; Gus, who starts next Monday, isn\'t in it');
+  await p.click('#d1next'); await p.waitForFunction(() => /Next week · ending/i.test(document.querySelector('.d1nav').innerText));
+  ok(/To onboard · 1/.test(await p.innerText('.onbq')) && (await onb(p)) === 'd1g' && /Monday 30 November/i.test(await p.innerText('#page')),
+    '› next week: "🚀 To onboard · 1", Gus only, above his own week\'s list');
+  await p.click('#d1prev'); await p.click('#d1prev'); await p.waitForFunction(() => /Last week · ending/i.test(document.querySelector('.d1nav').innerText));
+  ok(!(await p.$('.onbq')), '‹ last week: no To onboard box at all (nobody in it is still to start)');
+  await p.click('#d1next'); await p.waitForSelector('.trow[data-cand="d1a"]');
   await p.click(dropB('d1b')); await p.waitForSelector('.d1ask[data-kind="drop"] #d1yes');
   const sheet1 = await p.innerText('.d1ask');
   ok(/Ben Brook · Day 1 Monday 23 November/i.test(sheet1) && /🚫 Dropped out\?/.test(sheet1) && /Yes, Ben dropped out/.test(await p.textContent('#d1yes')) && /No, go back/.test(sheet1) && /Nothing is saved until you tap Yes/.test(sheet1),
