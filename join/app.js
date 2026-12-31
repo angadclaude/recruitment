@@ -1,4 +1,4 @@
-window.APP_VERSION = '8a9d42ca';
+window.APP_VERSION = 'ce4fd8d9';
 
 (function () {
 'use strict';
@@ -1095,6 +1095,10 @@ function chaseKeep(c) { if (S.chase) { const i = S.chase.items.findIndex(x => x.
 const SENDING = {}, SENT_DONE = {};  // who sent what, still on its way to Google: see noteSent
 const SAVED_AT = {};  // candidate id → this phone's count of saves when they last came back from one (not a clock time: phones' clocks jump): see loadAcademy
 let SAVES = 0;
+// A save sent straight to the server and still on its way, by candidate id (how many): FR / HF / TMM on a Day 1 row is shown
+// before it's saved, so a list answer that lands meanwhile leaves their row as this phone has it (loadAcademy), like a change
+// still in the queue (31 Dec 2026: the switch went back to what it was until the next refresh)
+const D1_SAVING = {};
 function upsert(c) {
   SAVED_AT[c.id] = ++SAVES;
   sendingOver(c);
@@ -1111,7 +1115,7 @@ function upsert(c) {
 
 /** Signed in (login code or the hub): keep the token, start fresh. */
 function signedIn(token) {
-  S.token = token; store.set('tok', token); store.del('cache'); store.del('codeSent'); S.data = {}; S.users = null; S.chase = null; S.chaseN = 0; S.chaseCarry = 0; S.academy = null; S.d1Old = null; S.d1Pick = null; S.bookings = null; S.applicants = null; startStaff();
+  S.token = token; store.set('tok', token); store.del('cache'); store.del('codeSent'); S.data = {}; S.users = null; S.chase = null; S.chaseN = 0; S.chaseCarry = 0; S.academy = null; S.d1Old = null; S.d1Pick = null; S.bookings = null; S.applicants = null; Object.keys(D1_SAVING).forEach(k => delete D1_SAVING[k]); startStaff();
 }
 function startStaff() {
   stopTimer();
@@ -3195,7 +3199,7 @@ function loadAcademy() {
     // may have been read before it, so their row stays as this phone has it (24 Nov: nothing stopped an older answer putting a
     // just-dropped starter back to "expected" until the next refresh, five minutes later)
     const pend = pendingIds(), old = S.academy;
-    if (old) r.items = r.items.map(x => SAVED_AT[x.id] > asked || pend.indexOf(x.id) >= 0 ? old.items.filter(y => y.id === x.id)[0] || x : x);
+    if (old) r.items = r.items.map(x => SAVED_AT[x.id] > asked || pend.indexOf(x.id) >= 0 || D1_SAVING[x.id] > 0 ? old.items.filter(y => y.id === x.id)[0] || x : x);
     S.academy = r; S.academyAt = Date.now(); saveCache(); return r;
   });
   const done = () => { S.academyP = null; }; S.academyP.then(done, done);
@@ -3632,8 +3636,11 @@ function drawAcademy(r, quiet) {
       // A tap on the one already lit saves it too (their default, now set: it also sets the company they join)
       const c = pool.filter(x => x.id === b.parentNode.dataset.campsw)[0]; if (!c || c.campaign === b.dataset.camp) return;
       const was = c.campaign; c.campaign = b.dataset.camp; drawAcademy(r, true);
-      call('setCampaign', { id: c.id, campaign: b.dataset.camp }).then(nc => { Object.assign(c, nc); upsert(nc); toast(c.first_name + ' → ' + b.dataset.camp + ' · joins ' + brandOf(c)); })
-        .catch(x => { c.campaign = was; drawAcademy(r, true); toast(x.message); });
+      // On its way: a list answer that lands before the save's own leaves this row as it's shown (D1_SAVING)
+      let going = true; const landed = () => { if (going) { going = false; if (!--D1_SAVING[c.id]) delete D1_SAVING[c.id]; } };
+      D1_SAVING[c.id] = (D1_SAVING[c.id] || 0) + 1;
+      call('setCampaign', { id: c.id, campaign: b.dataset.camp }).then(nc => { Object.assign(c, nc); upsert(nc); landed(); toast(c.first_name + ' → ' + b.dataset.camp + ' · joins ' + brandOf(c)); })
+        .catch(x => { landed(); c.campaign = was; drawAcademy(S.academy || r, true); toast(x.message); });
     };
   });
   page.querySelectorAll('[data-pdf]').forEach(b => { b.onclick = () => savePdf(day1Pdf(mon, d1View(items), { line: S.d1Sort !== 'az', camp: S.d1Camp }), newStartsName(mon) + '.pdf'); });

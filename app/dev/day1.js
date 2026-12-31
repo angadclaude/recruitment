@@ -156,6 +156,32 @@ const ok = (cond, msg) => { assert.ok(cond, msg); passed++; console.log('  ✓ '
   await p.click('.trow.dropped[data-cand="d1f"] [data-d1="dropped"]'); await p.waitForSelector('.trow:not(.dropped)[data-cand="d1f"]');
   ok(!(await cand('d1f')).day1_status && !(await p.$('.sheet-back')), '↩️ Undo is still one tap, no sheet: Fay is expected again');
 
+  console.log('FR / HF / TMM tapped while the list is being refreshed');
+  // The tap is shown at once and saved behind it. A list answer that left the server before the tap and arrives while the save
+  // is still on its way put the switch back as it was, until the next refresh (31 Dec 2026: seen once in badges.js on the
+  // Supabase back end). Here: the list's answer is held, FR is tapped, its save is held too, then the older list arrives first.
+  let heldList = null, heldSave = null, listening = true;
+  await p.route('**/api', async route => {
+    const body = route.request().postData() || '';
+    if (listening && !heldList && /"action":"academyList"/.test(body)) { const resp = await route.fetch(); heldList = () => route.fulfill({ response: resp }); return; }
+    if (!heldSave && /"action":"setCampaign"/.test(body)) { const resp = await route.fetch(); heldSave = () => route.fulfill({ response: resp }); return; }
+    return route.continue();
+  });
+  for (let i = 0; i < 60 && !heldList; i++) { await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(500); }
+  listening = false;
+  const lit = id => p.$eval('.trow[data-cand="' + id + '"] .campsw', e => [...e.querySelectorAll('button.on')].map(b => b.textContent).join());
+  const lit0 = await lit('d1f');
+  await p.click('.trow[data-cand="d1f"] .campsw [data-camp="FR"]');
+  for (let i = 0; i < 40 && !heldSave; i++) await p.waitForTimeout(250);  // the save has reached the server; its answer is on its way
+  const lit1 = await lit('d1f');
+  await heldList(); await p.waitForTimeout(1500);  // the older list (Fay still on HF) arrives first
+  const lit2 = await lit('d1f');
+  await heldSave();
+  const said = await toastIs(p, /Fay → FR/), lit3 = await lit('d1f');
+  ok(!!heldList && !!heldSave && lit0 === 'HF' && lit1 === 'FR' && lit2 === 'FR' && said && lit3 === 'FR' && (await cand('d1f')).campaign === 'FR',
+    'Fay (HF) tapped to FR while an older list answer is on its way: FR stays lit when that answer lands, before the save has answered and after (it went back to HF until the next refresh)');
+  await p.unroute('**/api');
+
   console.log('with the cursor still in the search box (27 Nov)');
   // Thu 26 Nov, live: Jess marked two starters dropped out and, a minute later, no-show, with no Undo between: their rows never
   // showed as dropped out, so No-show was still there to tap. The list wasn't redrawn after a save while the cursor was in
