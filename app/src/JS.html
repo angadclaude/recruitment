@@ -4453,6 +4453,24 @@ function webAgo(ts) {
 /** What the booking form starts with, opened from their row: their name and mobile, "Website", and which applicant it is. */
 function webPre(a) { return { first_name: a.first_name, last_name: a.last_name, mobile: a.mobile, source: 'Website', applicant_id: a.id }; }
 function webDrop(id) { if (!S.applicants) return; S.applicants.items = S.applicants.items.filter(a => a.id !== id); saveCache(); paintTabs(); }
+/** First-touch WhatsApp to a website applicant (Angad, 31 Dec 2026): "we've got your application", the next two open days, reply
+ *  1 or 2. Branded by where they applied (JUSS or Link website), signed by whoever sends it — so the trail is proper, and any
+ *  admin can send it for either company. They reply, the team taps Book, and the usual confirmation (with its add-to-calendar
+ *  page) goes then. Not for an away applicant (their office isn't booked from here). */
+function webInvite(a) {
+  const co = a.site === 'LINK' ? 'LINK' : 'JUSS', days = bookOpenDays(2), t = fmt12(bookCfg().time);
+  const wd = d => DAYS_LONG[D(d).getUTCDay()], me = String((S.me.user && S.me.user.name) || '').split(' ')[0];
+  return 'Hey ' + a.first_name + '! \uD83D\uDC4B Thanks for applying to ' + co + ' Marketing \u2014 we\u2019ve got your application \uD83D\uDE4C\n' +
+    'We\u2019d love to meet you face to face.\n' +
+    'We\u2019re holding appointments this week:\n' +
+    '\uD83D\uDCC5 ' + fmtOrd(days[0]) + ' \u00b7 ' + t + '\n' +
+    '\uD83D\uDCC5 ' + fmtOrd(days[1]) + ' \u00b7 ' + t + '\n' +
+    'Which suits you?\n' +
+    'Reply 1 for ' + wd(days[0]) + '\n' +
+    'or\n' +
+    '2 for ' + wd(days[1]) + ' and we\u2019ll book you in \u2705\n\n' +
+    '\u2014 ' + me + ', ' + co + ' Marketing';
+}
 function webRow(a) {
   const uk = !!ukMobile(a.mobile), day = webDay(a), rtw = String(a.right_to_work || '').replace(/\s*\(.*$/, ''), ok = /citizen|settled/i.test(rtw), away = webAway(a);
   const when = ts => (String(ts).slice(0, 10) === S.me.today ? '' : fmt(String(ts).slice(0, 10)) + ' ') + String(ts).slice(11, 16);
@@ -4474,7 +4492,7 @@ function webRow(a) {
     (a.booked_for ? '<p class="hint weboff">📅 Already booked for ' + h(fmt(a.booked_for.slot_date)) + ' (by ' + h(String(a.booked_for.by).split(' ')[0]) + '). Nothing to do.</p>' +
         '<button type="button" class="btn ghost sm" data-webdone="' + h(a.id) + '">✓ Take off this list</button>'
       : '<div class="webbtns"><a class="btn ghost sm" href="tel:' + h(a.mobile) + '">📞 Call</a>' +
-          '<a class="btn wa sm" href="https://wa.me/' + h(intlNo(a.mobile)) + '" target="_blank" rel="noopener">💬 WhatsApp</a></div>' +
+          '<a class="btn wa sm" href="https://wa.me/' + h(intlNo(a.mobile)) + (away ? '' : '?text=' + h(encodeURIComponent(webInvite(a)))) + '" target="_blank" rel="noopener">💬 WhatsApp</a></div>' +
         (away ? '<p class="hint webaway">📍 Applied for <b>' + h(a.city) + '</b>, not ' + h(bookCfg().webHome || 'Slough') + '. Call them as usual. They aren\'t booked into ' + h(bookCfg().webHome || 'Slough') + '\'s ' + h(bookCfg().time) + ' from here.</p>' +
             '<button type="button" class="btn block webbook" data-webaway="' + h(a.id) + '">✅ Sorted for ' + h(a.city) + '</button>'
           : '<button type="button" class="btn block webbook" data-webbook="' + h(a.id) + '">📅 ' + (uk ? 'Book ' + h(fmt(day)) + ' · ' + h(bookCfg().time) : 'Fix the number and book') + '</button>') +

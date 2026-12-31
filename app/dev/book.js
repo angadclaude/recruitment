@@ -710,8 +710,19 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
     /Visa with the right to work/.test(samT) && !/Graduate/.test(samT) && /↩️ Applied again yesterday 16:40/.test(samT) && /📅 Book Thu 5 Nov · 10:00/.test(samT) &&
     /Other day/.test(samT) && /No answer/.test(samT) && /Not going ahead/.test(samT),
     'Sam\'s row: when he applied, the day he picked, when he can start, his message, his right to work, "applied again", and 📅 Book Thu 5 Nov · 10:00');
-  ok(await rp.getAttribute('.webrow:has-text("Sam Taylor") .webbtns a.btn.ghost', 'href') === 'tel:07700900404' && await rp.getAttribute('.webrow:has-text("Sam Taylor") .webbtns a.btn.wa', 'href') === 'https://wa.me/447700900404',
-    '📞 Call rings his mobile; 💬 WhatsApp opens his chat empty (no new message is written for a website applicant: Angad\'s decision)');
+  const samInv = await rp.getAttribute('.webrow:has-text("Sam Taylor") .webbtns a.btn.wa', 'href');
+  ok(await rp.getAttribute('.webrow:has-text("Sam Taylor") .webbtns a.btn.ghost', 'href') === 'tel:07700900404' && /^https:\/\/wa\.me\/447700900404\?text=/.test(samInv) &&
+    textOf(samInv) === 'Hey Sam! 👋 Thanks for applying to JUSS Marketing — we’ve got your application 🙌\n' +
+      'We’d love to meet you face to face.\n' +
+      'We’re holding appointments this week:\n' +
+      '📅 Thursday 5th November · 10:00 AM\n' +
+      '📅 Friday 6th November · 10:00 AM\n' +
+      'Which suits you?\n' +
+      'Reply 1 for Thursday\n' +
+      'or\n' +
+      '2 for Friday and we’ll book you in ✅\n\n' +
+      '— Rubal, JUSS Marketing',
+    '📞 Call rings his mobile; 💬 WhatsApp carries the invite (31 Dec): application received, the next two open days, reply 1 or 2, signed by whoever sends it');
   const leahT = await rowText('Leah Brown'), omarT = await rowText('Omar Aziz'), lenaT = await rowText('Lena Fox'), devT = await rowText('Dev Rao'), amiraT = await rowText('Amira Hassan');
   ok(/1 h ago/.test(leahT) && /Could come Wednesday/.test(leahT) && /📅 Book Wed 11 Nov · 10:00/.test(leahT) && /⚠️ Came in Thu 29 Oct/.test(leahT),
     'Leah picked Wednesday and today is Wednesday: the button books next Wednesday, never today; "⚠️ Came in Thu 29 Oct" says she\'s been in before');
@@ -803,6 +814,8 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
     /✅ Sorted for Cardiff/.test(wc_cT) && !/📅 Book/.test(wc_cT) && !(await wc_wcp.$('.webrow:has-text("Cerys Evans") [data-webbook]')) && /Book into Slough instead/.test(wc_cT) && /No answer/.test(wc_cT) && /Not going ahead/.test(wc_cT) &&
     await wc_wcp.getAttribute('.webrow:has-text("Cerys Evans") .webbtns a.btn.ghost', 'href') === 'tel:07700900407',
     'her row on the card: "📍 Cardiff", 📞 Call and 💬 WhatsApp as usual, no one-tap booking; "✅ Sorted for Cardiff" in its place, and "Book into Slough instead"');
+  ok(await wc_wcp.getAttribute('.webrow:has-text("Cerys Evans") .webbtns a.btn.wa', 'href') === 'https://wa.me/447700900407',
+    'an away applicant\'s 💬 WhatsApp stays empty: their office isn\'t booked from here, so no two-date invite with our dates');
   ok(/📅 Book Wed 11 Nov · 10:00/.test(wc_lT) && /Other day/.test(wc_lT) && !(await wc_wcp.$('.webrow:has-text("Leah Brown") .pill.city')) && !/Sorted for/.test(wc_lT) &&
     /Someone who applied for another office is yours to call too/.test(await wc_wcp.innerText('#webcard > .hint')) && await wc_wcp.textContent('.tabbar button[data-tab=book] .tbadge') === '2',
     'Leah\'s row is as it always was (📅 Book Wed 11 Nov · 10:00); the card says anyone for another office is theirs to call too; 2 to call on the tab');
@@ -853,6 +866,12 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
     to(wp, rubalId).length === 1 && !to(wp, angadId).length && ln_lina && ln_lina.site === 'LINK' && ln_lina.city === 'Slough' && ln_lina.can_start === 'Within 1 week' && ln_lina.how_heard === 'Instagram' &&
     ln_row.site_id === 'L112' && (await tab()).filter(a => a.site_id === '112').length === 1 && (await tab()).filter(a => a.site === 'LINK').length === 1,
     'Lina applies on the Link website → the same callers: "' + (ln_j ? ln_j.body.headings.en + ' | ' + ln_j.body.contents.en : 'none') + '"; she is on the card marked LINK (kept as L112: the JUSS website\'s number 112 is someone else)');
+  const lkp = await as(jess, APP + 'index.html?c=bookweb');
+  await lkp.waitForSelector('.webrow:has-text("Lina Khan") a.btn.wa');
+  const linaInv = textOf(await lkp.getAttribute('.webrow:has-text("Lina Khan") a.btn.wa', 'href'));
+  ok(/^Hey Lina! 👋 Thanks for applying to LINK Marketing — we’ve got your application/.test(linaInv) && /📅 Thursday 5th November · 10:00 AM\n📅 Friday 6th November · 10:00 AM/.test(linaInv) && /— Jess, LINK Marketing$/.test(linaInv),
+    'a Link-website applicant\'s invite is Link Marketing\'s, signed by the sender (Jess): the trail matches where they applied');
+  await lkp.context().close();
   const ln_b = await api(jess, 'saveBooking', { booking: { first_name: 'Lina', last_name: 'Khan', mobile: '07700900420', slot_date: '2026-11-09', source: 'Website', applicant_id: ln_lina.id } });
   ok(ln_b.company === 'LINK' && ln_b.source === 'Website' && wc_tomB.company === 'JUSS' && !(await webOf(jess)).some(a => a.first_name === 'Lina'),
     'one tap books her into the 10:00 as a LINK booking from the "Website" (her confirmation, reminder and page are Link Marketing\'s); a JUSS website applicant\'s booking is JUSS\'s as before');
