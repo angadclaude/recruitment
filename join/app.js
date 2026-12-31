@@ -1,4 +1,4 @@
-window.APP_VERSION = '5338a692';
+window.APP_VERSION = '8a9d42ca';
 
 (function () {
 'use strict';
@@ -3559,7 +3559,8 @@ function drawAcademy(r, quiet) {
       (d1Grp(c) === 'Office' ? '🏢 ' : '') + h(d1Grp(c)) + ' · ' + grpN[gk(c)] + '</div>' : '') + row(c)).join('');
     return '<div class="datehead">' + h(label(x)) + '</div><p class="hint" style="margin:-4px 4px 8px">' + h(counts) + '</p>' + resCard + place + tools + '<div class="list alist">' + rows + '</div>';
   };
-  const toOnb = admin ? r.items.filter(c => c.academy_date >= today && !c.onboard_email_at && c.day1_status !== 'dropped') : [];
+  // Only the week on screen (31 Dec 2026: it listed every future starter on every week, a Day 1 booked for March included)
+  const toOnb = admin ? r.items.filter(c => c.academy_date >= today && weekEndingOf(c.academy_date) === we && !c.onboard_email_at && c.day1_status !== 'dropped') : [];
   const pend = admin ? r.pending || [] : [];  // Academy bookings waiting on an admin (moved here from Chase)
   // (A no-show to rebook and a Day 1 nobody ticked from an earlier week used to sit here as "Still to sort": they're on Chase
   // only now, for 14 days from that Day 1 (Angad, 11 Nov). This tab is To onboard, Availability and the list.)
