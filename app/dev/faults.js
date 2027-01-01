@@ -77,6 +77,11 @@ const pushes = async () => (await getJson('/dev/pushes')).map(p => p.body.headin
   ok(lc.indexOf('so…@example.org · no active team member with this email') >= 0 && lc.indexOf('Nina Booker · limit reached') >= 0 && !lc.some(d => /[a-z]{3,}@/i.test(d)), 'new login lines the same: "so…@example.org · no active team member…", "Nina Booker · limit reached"');
   await setTime('2026-12-23T07:20:00+00:00');
   await call('', 'requestCode', { email: 'nina@example.com' });
+  const own = (await getJson('/dev/mail')).filter(x => x.to === adminMail).pop();
+  await call('', 'requestCode', { email: adminMail, for: 'slides' });
+  const sl = (await getJson('/dev/mail')).filter(x => x.to === adminMail).pop();
+  ok(/^Your login code: \d{6}$/.test(own.subject) && !/Slough/.test(own.htmlBody) && /^Slough Appointment Slides: your login code: \d{6}$/.test(sl.subject) && /code to open the <b>Slough Appointment Slides<\/b> is:/.test(sl.htmlBody),
+    'a code asked for from the Slough slides says so in its email ("' + sl.subject.replace(/\d{6}/, '123456') + '"); the app\'s own email is unchanged');
   const said = [];
   for (let i = 0; i < 7; i++) said.push((await call('', 'verifyCode', { email: 'nina@example.com', code: '000000' })).error);
   const stranger = (await call('', 'verifyCode', { email: 'nobody@example.org', code: '000000' })).error;

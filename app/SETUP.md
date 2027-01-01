@@ -454,11 +454,11 @@ Every booker and presenter now has a **Book Appts** tab of their own (after **Mi
 
 **For a BA:**
 1. **Book Appts → 📅 Book a presentation** → name, mobile, the day → **Which Indeed account did they apply to?** Tap the account (the last one you used is already on), or **＋ Another account** and type it exactly as Indeed shows it (once: it's a button from then on), or **Not from Indeed**.
-2. **Next: send the confirmation** → WhatsApp (or 📱 Text). It opens *"Hey Sam! 👋 It's Nathan from Skye Promotions. You applied with us on Indeed, and you're booked in for your interview 🎉"*, with their link, the day, **"Please come in for 9:45am"**, the address and Google Maps, signed with your first name and the account. **Nothing in it says LINK or JUSS** (only the Google Maps pin does), and neither does the page behind their link.
+2. **Next: send the confirmation** → WhatsApp (or 📱 Text). It opens *"Hey Sam! 👋 It's Nathan from Skye Promotions. You applied with us on Indeed, and you're booked in for your interview 🎉"*, with their link, the day, **"Please come in for 9:50am"**, the address and Google Maps, signed with your first name and the account. **Nothing in it says LINK or JUSS** (only the Google Maps pin does), and neither does the page behind their link.
 3. **Your alerts keep you on top of it** (nothing sends by itself, and nothing goes to the office: your recruitment is yours):
    - **📨 "2 confirmations to send"** when someone's been booked for 10 minutes with no confirmation (your AI books silently): tap it, then **Send** on each. The red number on your Book Appts tab is the same list.
    - **22:00 the night before:** *"📲 N to remind for tomorrow"*.
-   - **08:00 on the day:** *"🌅 Today 9:45am: 3 of yours"*, who's confirmed and who isn't.
+   - **08:00 on the day:** *"🌅 Today 9:50am: 3 of yours"*, who's confirmed and who isn't.
    - **10:30:** who didn't come: **💬 Sorry we missed you** (it offers the next two open days) and **📅 Rebook**. **16:00:** anyone you still haven't messaged.
    - **Friday 15:00:** your week: booked, came, show-up, no-shows not rebooked.
 4. **On the day:** when they check in they're yours, whatever name they pick.
