@@ -11,6 +11,10 @@ const MOVE = require('./move.js')(BASE, SITE.movedFrom);  // old addresses forwa
 const APP_NAME = 'Juss & Link Recruitment App';  // what people see when the link is shared and under the icon
 const SRC = path.join(__dirname, 'src');
 const ASSETS = path.join(__dirname, 'assets');
+// The app's icon carries a mark of its own picture, so a new icon is fetched as a new file: a phone keeps its copy of "icons/icon-180.png"
+// (sw.js answers from it first), and an iPhone takes the Home Screen icon once, when the app is added (1 Jan 2027, the SLOUGH icon).
+// The manifest's own address never changes: Android knows the installed app by it.
+const ICON_V = '?v=' + crypto.createHash('sha1').update(fs.readFileSync(path.join(ASSETS, 'icon-192.png'))).digest('hex').slice(0, 6);
 const OUT = path.join(__dirname, '..', 'join');
 
 const read = f => fs.readFileSync(path.join(SRC, f), 'utf8');
@@ -76,8 +80,8 @@ function page(opts) {
   <meta name="theme-color" content="${opts.theme === 'JUSS' ? '#0D2833' : '#17171D'}">
   <meta name="color-scheme" content="only light">
   <meta name="robots" content="noindex, nofollow">
-  <link rel="icon" href="icons/${opts.plain ? 'icon-plain.png' : 'icon-192.png'}">
-  <link rel="apple-touch-icon" href="icons/${opts.plain ? 'icon-plain.png' : 'icon-180.png'}">
+  <link rel="icon" href="icons/${opts.plain ? 'icon-plain.png' : 'icon-192.png' + ICON_V}">
+  <link rel="apple-touch-icon" href="icons/${opts.plain ? 'icon-plain.png' : 'icon-180.png' + ICON_V}">
   ${staff ? '<link rel="manifest" href="manifest.webmanifest">\n  <meta name="apple-mobile-web-app-capable" content="yes">\n  <meta name="apple-mobile-web-app-title" content="' + APP_NAME + '">\n  <meta name="application-name" content="' + APP_NAME + '">' : ''}
   ${og}
   <link rel="preload" href="fonts/anton-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -132,8 +136,10 @@ write('manifest.webmanifest', JSON.stringify({
   start_url: './index.html', scope: './', display: 'standalone',
   background_color: '#F4F2EF', theme_color: '#17171D',  // the top bar is dark (the stage)
   icons: [
-    { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-    { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+    { src: 'icons/icon-192.png' + ICON_V, sizes: '192x192', type: 'image/png', purpose: 'any' },
+    { src: 'icons/icon-512.png' + ICON_V, sizes: '512x512', type: 'image/png', purpose: 'any' },
+    // Android cuts its icons to its own shape: this one has everything inside the part every launcher keeps (og-cards.js icon)
+    { src: 'icons/icon-maskable-512.png' + ICON_V, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
   ],
 }, null, 2));
 // One service worker does both jobs: OneSignal push + keeping the app on the phone so it opens
@@ -181,7 +187,7 @@ self.addEventListener('fetch', e => {
 });
 `);
 
-['icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-plain.png'].forEach(f => copy(path.join(ASSETS, f), 'icons/' + f));
+['icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon-plain.png'].forEach(f => copy(path.join(ASSETS, f), 'icons/' + f));
 ['poster-link.jpg', 'poster-juss.jpg', 'og-link.jpg', 'og-juss.jpg', 'og-app.jpg', 'og-booked-juss.jpg', 'og-booked-link.jpg', 'og-booked-ba.jpg', 'logo-juss.png', 'logo-link.png'].forEach(f => copy(path.join(ASSETS, f), 'img/' + f));
 // The face finder's cascade for the new starters poster (MIT, see img/face-LICENSE.txt)
 copy(path.join(ASSETS, 'face', 'facefinder.bin'), 'img/facefinder.bin');

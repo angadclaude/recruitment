@@ -57,7 +57,7 @@ Open [`join/config.js`](../join/config.js) on GitHub → ✏️ edit → paste t
 1. Sign up free at **onesignal.com** (click the link in OneSignal's confirmation email) → **New App** → name it *LINK × JUSS Recruitment* → choose **Web**.
 2. **Typical Site** setup:
    - Site name: `Recruitment` · Site URL: `https://jl-recruitment.vercel.app`
-   - Default icon: upload [`assets/icon-192.png`](assets/icon-192.png)
+   - Default icon: upload [`assets/icon-192.png`](assets/icon-192.png) (the app's icon: the two logos over the SLOUGH band since 1 Jan 2027; upload it again here whenever the icon changes, or Android and computer alerts keep the old picture)
    - **Advanced → Service worker:** path `/`, filename `OneSignalSDKWorker.js`, scope `/` *(the app also sets these itself from the address it's opened on)*
    - Skip the "add code to site" step. It's already built in.
 3. **Settings → Keys & IDs** → copy the **App ID**. Click **Add key** to create the **REST API Key**, and copy it straight away: it's only shown once.
