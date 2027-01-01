@@ -915,7 +915,7 @@ function startBooked() {
 }
 function renderBooked(w, keepScroll) {
   if (!keepScroll) scrollTop();
-  // A BA's (17 Dec): the Indeed account they applied to is the only name on it (no company logo), and they come in at 9:45
+  // A BA's (17 Dec): the Indeed account they applied to is the only name on it (no company logo), and they come in at 9:50
   // (Angad: "should not carry any JUSS Marketing or Link Marketing logos or name"): no logo, the app's neutral colours; Maps is their company's pin
   const co = w.company === 'LINK' ? 'LINK' : 'JUSS', ba = !!w.ba, brand = ba ? w.account || '' : co + ' Marketing', time = (ba && w.arrive) || w.slot_time || '10:00';
   const office = OFFICES[co];
@@ -3792,14 +3792,14 @@ function baUnsent() {
 function baToDo() { return ownBook() ? baUnsent().length + bookings().filter(b => b.status === 'booked' && b.slot_date === S.me.today && bookMissed(b) && !b.missed_at).length : 0; }
 function bookName(b) { return (b.first_name + ' ' + (b.last_name || '')).trim(); }
 function bookCo(b) { return b.company === 'LINK' ? 'LINK' : 'JUSS'; }
-/** Booked by a BA (a booker or presenter) for themselves (17 Dec 2026): their own wording, the Indeed account's name, 9:45, 22:00. */
+/** Booked by a BA (a booker or presenter) for themselves (17 Dec 2026): their own wording, the Indeed account's name, 9:50, 22:00. */
 function bookBA(b) { return String((b && b.ba) || '').toUpperCase() === 'TRUE'; }
 /** The one name on everything they get: JUSS / LINK Marketing, or for a BA's the Indeed account they applied to and nothing else
  *  (Angad, 17 Dec 2026: "The BA's message should not carry any JUSS Marketing or Link Marketing logos or name. It should be the person's
  *  Indeed account… they're recruiting on behalf of themselves"). A BA's with no account: no name at all (''). */
 function bookBrand(b) { return bookBA(b) ? b.account || '' : bookCo(b) + ' Marketing'; }
-/** "9:45am": when a BA's people are asked to come in (the presentation is still 10:00). */
-function bookArrive(b) { return bookBA(b) ? bookCfg().baTime || '09:45' : b.slot_time || bookCfg().time; }
+/** "9:50am": when a BA's people are asked to come in (the presentation is still 10:00). */
+function bookArrive(b) { return bookBA(b) ? bookCfg().baTime || '09:50' : b.slot_time || bookCfg().time; }
 function ampm(hm) { return fmt12(hm).replace(' AM', 'am').replace(' PM', 'pm'); }
 /** The office's Google Maps pin: the one exception to "no company name" for a BA's (Angad, 17 Dec: a JUSS BA's shows JUSS Marketing's
  *  pin, a LINK BA's LINK Marketing's, "that is okay"). A BA's booking is always in their own company. */
@@ -3984,7 +3984,7 @@ function msgBookMissed(b) {
     '👉 Which day suits you? Just reply here 💬\n\n' + bookSign(b);
 }
 // A BA's own bookings (Angad, 17 Dec 2026, through the Indeed session: "a simple reminder. Hey, here's the directions, Google Maps
-// link, and a reminder of the appointment to come in for 9:45"). The only name in them is the Indeed account they applied to; their
+// link, and a reminder of the appointment to come in for 9:50"). The only name in them is the Indeed account they applied to; their
 // link goes first so WhatsApp's card is ours (no company on it), and the directions are by address. Wording for his OK.
 /** The first line says who it is (Angad, 17 Dec: "the candidates are not expecting a message from a normal number because everything is
  *  from Indeed… so the person knows to expect the message"): it's what the phone's preview shows. */
@@ -4288,7 +4288,7 @@ function bookForm(pre, mode) {
     '<div class="two"><div><label class="q" for="bkfn">First name <span class="req">*</span></label><input type="text" id="bkfn" autocomplete="off" autocapitalize="words" value="' + h(pre.first_name || '') + '"></div>' +
     '<div><label class="q" for="bksn">Surname</label><input type="text" id="bksn" autocomplete="off" autocapitalize="words" value="' + h(pre.last_name || '') + '"></div></div>' +
     '<label class="q" for="bkmob">Mobile <span class="req">*</span></label><input type="tel" id="bkmob" inputmode="tel" placeholder="07…" value="' + h(pre.mobile || '') + '">' +
-    '<label class="q">Which day? <span class="muted">' + (ba ? 'They\'re asked to come in for ' + h(ampm(cfg.baTime || '09:45')) : 'All at ' + h(fmt12(cfg.time))) + '</span></label><div class="chips" id="bkdays">' + days.map(dayChip).join('') +
+    '<label class="q">Which day? <span class="muted">' + (ba ? 'They\'re asked to come in for ' + h(ampm(cfg.baTime || '09:50')) : 'All at ' + h(fmt12(cfg.time))) + '</span></label><div class="chips" id="bkdays">' + days.map(dayChip).join('') +
       '<button type="button" class="chip' + (later ? ' on' : '') + '" id="bklater">Later date…</button></div>' +
     '<input type="date" id="bkdate" min="' + today + '" value="' + h(later ? sel : '') + '"' + (later ? '' : ' hidden') + ' style="margin-top:8px">' +
     // A BA's: the one question is which Indeed account (picked = "Indeed", "Not from Indeed" = "Other"), not the office's list
@@ -4296,7 +4296,7 @@ function bookForm(pre, mode) {
     '<label class="q" for="bknotes">Notes for the presenter <span class="muted">(optional)</span></label><textarea id="bknotes" class="short" maxlength="300" placeholder="e.g. driving in, has done sales before">' + h(pre.notes || '') + '</textarea>' +
     '<div class="help" style="margin-top:8px">' + (hyRe ? '🤖 Still ' + h(pre.booked_by === cfg.hyrreBy ? 'Megan' : String(pre.booked_by).split(' ')[0]) + '\'s (from Hyrre · ' + h(pre.source) + '), booked for <b>' + h(cfg.co) + ' Marketing</b>, signed ' +
       h(bookSigner(Object.assign({}, pre, { hyrre_id: '' }))) + '. Ours from now on: confirm, remind and change it here.'
-      : ba ? 'Signed by you (' + h(S.me.user.name.split(' ')[0]) + '). They\'re asked to come in for <b>' + h(ampm(cfg.baTime || '09:45')) + '</b>, and your reminder alert comes at ' +
+      : ba ? 'Signed by you (' + h(S.me.user.name.split(' ')[0]) + '). They\'re asked to come in for <b>' + h(ampm(cfg.baTime || '09:50')) + '</b>, and your reminder alert comes at ' +
         h(cfg.baRemind || '22:00') + ' the night before. When they check in they\'re yours.'
       : 'Booked for <b>' + h(pre.company ? bookCo(pre) : cfg.co) + ' Marketing</b>, signed by you (' + h(S.me.user.name) + ').') + '</div>' +
     '<div id="bkerr"></div><button class="btn block" id="bksave" style="margin-top:12px">' + (mode === 'edit' ? 'Save the new day →' : 'Next: send the confirmation →') + '</button>' +

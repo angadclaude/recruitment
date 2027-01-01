@@ -968,18 +968,18 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
     'Fiza tries to book Kofi too (Hasini\'s): "already booked in by someone else, and the first booking stands": no day, no name, and nothing sent to the office');
   ok(/^Already booked for Monday 9th November \(by Fiza\)/.test(await refused(jess, 'saveBooking', { booking: { first_name: 'Zara', mobile: '07700900501', slot_date: '2026-11-10' } })),
     'the booking team still get the day and who: "Already booked for Monday 9th November (by Fiza)…"');
-  // Their page and its card: the account's name only, 9:45, no company
+  // Their page and its card: the account's name only, 9:50, no company
   const zi = await api('', 'bookingInfo', { t: zara.short_code });
-  ok(zi.ba === true && zi.account === 'Skye Promotions' && zi.arrive === '09:45' && zi.booker === 'Fiza' && !('mobile' in zi), 'her page gets the account\'s name, 9:45 and who booked her (first name), still nothing private');
+  ok(zi.ba === true && zi.account === 'Skye Promotions' && zi.arrive === '09:50' && zi.booker === 'Fiza' && !('mobile' in zi), 'her page gets the account\'s name, 9:50 and who booked her (first name), still nothing private');
   const ipg = await (await browser.newContext(PHONE)).newPage();
   await ipg.goto(BASE + '/join/i/' + zara.short_code); await ipg.waitForSelector('#conf');
   const it = await ipg.innerText('body');
   const icls = await ipg.evaluate(() => document.documentElement.className + ' ' + document.querySelector('.wl').className + ' ' + document.title);
   const ical = decodeURIComponent(await ipg.getAttribute('a[href*="calendar.google"]', 'href'));
-  ok(/You're booked in, Zara/.test(it) && /For your interview with Skye Promotions/.test(it) && /Please come in for 9:45 AM/.test(it) && noCo(it) && !/Arrive 10 minutes early/.test(it) &&
+  ok(/You're booked in, Zara/.test(it) && /For your interview with Skye Promotions/.test(it) && /Please come in for 9:50 AM/.test(it) && noCo(it) && !/Arrive 10 minutes early/.test(it) &&
     !(await ipg.$('.wl-logo')) && !/LINK|JUSS/.test(icls) && /text=Interview – Skye Promotions/.test(ical) && noCo(ical) &&
     await ipg.getAttribute('a[href*="maps.app"]', 'href') === 'https://maps.app.goo.gl/f4pkh222EHHTyQSM9',
-    'her link (…/i/<code>): "You\'re booked in, Zara · For your interview with Skye Promotions", come in for 9:45; no logo, no LINK or JUSS colours, title or name anywhere; "Add to calendar" is "Interview – Skye Promotions"; Maps is LINK\'s pin (Fiza is LINK)');
+    'her link (…/i/<code>): "You\'re booked in, Zara · For your interview with Skye Promotions", come in for 9:50; no logo, no LINK or JUSS colours, title or name anywhere; "Add to calendar" is "Interview – Skye Promotions"; Maps is LINK\'s pin (Fiza is LINK)');
   await shot(ipg, 'b-own-page', true);
   await ipg.context().close();
   // The phone: her tabs, only her bookings, the account on the form
@@ -999,8 +999,8 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   await fpg.click('#bookNew'); await fpg.waitForSelector('#bksave');
   const ft = await fpg.innerText('.sheet');
   ok(/Which Indeed account did they apply to\?/.test(ft) && await fpg.$eval('.chips[data-name=bkacct] .chip.on', c => c.dataset.v) === 'Skye Promotions' &&
-    /Not from Indeed/.test(ft) && /Signed by you \(Fiza\)\. They're asked to come in for 9:45am, and your reminder alert comes at 22:00 the night before\. When they check in they're yours\./.test(ft),
-    'her form: "Which Indeed account did they apply to?" with the last one already on (one tap), "＋ Another account", "Not from Indeed"; come in for 9:45am, reminder at 22:00');
+    /Not from Indeed/.test(ft) && /Signed by you \(Fiza\)\. They're asked to come in for 9:50am, and your reminder alert comes at 22:00 the night before\. When they check in they're yours\./.test(ft),
+    'her form: "Which Indeed account did they apply to?" with the last one already on (one tap), "＋ Another account", "Not from Indeed"; come in for 9:50am, reminder at 22:00');
   // A new account typed once, then it's a chip
   await fpg.fill('#bkfn', 'Tom'); await fpg.fill('#bksn', 'Reed'); await fpg.fill('#bkmob', '07700900505');
   await fpg.click('#bkdays [data-day="2026-11-10"]'); await fpg.click('.chips[data-name=bkacct] .chip[data-v="+"]');
@@ -1008,10 +1008,10 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   await shot(fpg, 'b-own-form');
   await fpg.click('#bksave'); await fpg.waitForSelector('.sheet .waprev');
   const tconf = textOf(await fpg.getAttribute('.sheet a[data-bks][data-kind=confirm][data-via=whatsapp]', 'href'));
-  ok(/^Hey Tom! 👋 It’s Fiza from Henrovia Marketing\.\n\nYou applied with us on Indeed, and you’re \*booked in\* for your interview 🎉\n👉 Confirm you’re coming: \S+\/i\/[a-z0-9]{8}\n\n📅 \*Tuesday 10th November\*\n⏰ Please come in for \*9:45am\*\n/.test(tconf) &&
+  ok(/^Hey Tom! 👋 It’s Fiza from Henrovia Marketing\.\n\nYou applied with us on Indeed, and you’re \*booked in\* for your interview 🎉\n👉 Confirm you’re coming: \S+\/i\/[a-z0-9]{8}\n\n📅 \*Tuesday 10th November\*\n⏰ Please come in for \*9:50am\*\n/.test(tconf) &&
     /🗺️ Directions: https:\/\/maps\.app\.goo\.gl\/f4pkh222EHHTyQSM9\n/.test(tconf) && noCo(tconf) && !/Kind regards/.test(tconf) && /\n\nFiza\nHenrovia Marketing$/.test(tconf) &&
     !!(await fpg.$('.sheet .wacard img[src*="og-booked-ba"]')) && noCo(await fpg.innerText('.sheet .wacard')),
-    'Tom from her new account "Henrovia Marketing": "Hey Tom! 👋 It\'s Fiza from Henrovia Marketing. You applied with us on Indeed, and you\'re booked in…", his link first (/i/…, the card with no company), 9:45am, LINK\'s Maps pin, signed "Fiza / Henrovia Marketing"');
+    'Tom from her new account "Henrovia Marketing": "Hey Tom! 👋 It\'s Fiza from Henrovia Marketing. You applied with us on Indeed, and you\'re booked in…", his link first (/i/…, the card with no company), 9:50am, LINK\'s Maps pin, signed "Fiza / Henrovia Marketing"');
   await shot(fpg, 'b-own-confirm', true);
   await fpg.context().close();
   const tomB = (await api(fiza, 'bookingList', {})).items.find(b => b.first_name === 'Tom');
@@ -1082,32 +1082,32 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   await setTime('2026-11-08T22:05:00+00:00'); await post('/dev/run', { fn: 'keepWarm' }); await post('/dev/run', { fn: 'keepWarm' });
   ev = await pushesSince(p0);
   const fr = to(ev, fizaId).filter(p => /to remind for tomorrow/.test(p.body.headings.en));
-  ok(fr.length === 1 && fr[0].body.headings.en === '📲 2 to remind for tomorrow' && /Ivy ⏳/.test(fr[0].body.contents.en) && /Zara ⏳/.test(fr[0].body.contents.en) && /signed by you/.test(fr[0].body.contents.en) && /^Monday's 9:45am interviews: /.test(fr[0].body.contents.en) &&
+  ok(fr.length === 1 && fr[0].body.headings.en === '📲 2 to remind for tomorrow' && /Ivy ⏳/.test(fr[0].body.contents.en) && /Zara ⏳/.test(fr[0].body.contents.en) && /signed by you/.test(fr[0].body.contents.en) && /^Monday's 9:50am interviews: /.test(fr[0].body.contents.en) &&
     /\?c=bookrem$/.test(fr[0].body.web_url) && !to(ev, hasId).some(p => /to remind/.test(p.body.headings.en)) && !!ivy.id,
     '22:00 the night before: Fiza gets one "📲 2 to remind for tomorrow" (Zara, and Ivy booked at 20:00); Hasini none (she sent Kofi\'s already)');
   const rpg = await as(fiza, APP + 'index.html?c=bookrem');
   await rpg.waitForSelector('.sheet [data-bks]');
   const zrem = textOf(await rpg.getAttribute('.sheet .trow:has-text("Zara") a[data-bks][data-via=whatsapp]', 'href'));
   ok(zrem === 'Hey Zara! 👋 It’s Fiza from Skye Promotions.\n\nA reminder of your interview tomorrow.\n👉 Confirm you’re coming: ' + PUBLIC + 'i/' + zara.short_code + '\n\n' +
-    '📅 *Monday 9th November*\n⏰ Please come in for *9:45am*\n📍 2nd Floor East, Automotive House, Grays Place, Slough SL2 5AF\n' +
+    '📅 *Monday 9th November*\n⏰ Please come in for *9:50am*\n📍 2nd Floor East, Automotive House, Grays Place, Slough SL2 5AF\n' +
     '🗺️ Directions: https://maps.app.goo.gl/f4pkh222EHHTyQSM9\n\nAnything changes, just message me here.\n\nFiza\nSkye Promotions' && noCo(zrem),
-    'the alert opens her reminders: Zara\'s, word for word: "It\'s Fiza from Skye Promotions. A reminder of your interview tomorrow", her link first, come in for 9:45am, directions, signed Fiza / Skye Promotions');
+    'the alert opens her reminders: Zara\'s, word for word: "It\'s Fiza from Skye Promotions. A reminder of your interview tomorrow", her link first, come in for 9:50am, directions, signed Fiza / Skye Promotions');
   await shot(rpg, 'b-own-remind', true);
   await rpg.context().close();
   // 🌅 08:00 on the day: who's confirmed and who isn't
   const c1 = (await getJson('/dev/pushes')).length;
   await api('', 'confirmBooking', { t: zara.confirm_token });
   const zcf = to(await pushesSince(c1), fizaId)[0];
-  ok(zcf && zcf.body.headings.en === '✅ Zara confirmed Monday\'s presentation' && /tapped CONFIRM for Monday 9th November at 9:45am\.$/.test(zcf.body.contents.en), 'Zara taps CONFIRM: Fiza hears "…for Monday 9th November at 9:45am."');
+  ok(zcf && zcf.body.headings.en === '✅ Zara confirmed Monday\'s presentation' && /tapped CONFIRM for Monday 9th November at 9:50am\.$/.test(zcf.body.contents.en), 'Zara taps CONFIRM: Fiza hears "…for Monday 9th November at 9:50am."');
   const mornings = l => l.filter(x => /^🌅 Today/.test(x.body.headings.en));
   p0 = (await getJson('/dev/pushes')).length;
   await setTime('2026-11-09T07:55:00+00:00'); await post('/dev/run', { fn: 'keepWarm' });
   ok(!mornings(await pushesSince(p0)).length, 'nothing before 08:00');
   await setTime('2026-11-09T08:05:00+00:00'); await post('/dev/run', { fn: 'keepWarm' }); await post('/dev/run', { fn: 'keepWarm' });
   const mg = mornings(await pushesSince(p0)), mf = to(mg, fizaId), mh = to(mg, hasId);
-  ok(mg.length === 2 && mf.length === 1 && mf[0].body.headings.en === '🌅 Today 9:45am: 2 of yours' && mf[0].body.contents.en === '✅ Confirmed: Zara. ⏳ Not confirmed: Ivy. Tap to send their reminder.' &&
-    /\?c=bookrem$/.test(mf[0].body.web_url) && mh.length === 1 && mh[0].body.headings.en === '🌅 Today 9:45am: 1 of yours' && mh[0].body.contents.en === '⏳ Not confirmed: Kofi. Tap to send their reminder.',
-    '08:00 on the day: Fiza "🌅 Today 9:45am: 2 of yours · ✅ Confirmed: Zara. ⏳ Not confirmed: Ivy", Hasini hers; once each, nothing to the office');
+  ok(mg.length === 2 && mf.length === 1 && mf[0].body.headings.en === '🌅 Today 9:50am: 2 of yours' && mf[0].body.contents.en === '✅ Confirmed: Zara. ⏳ Not confirmed: Ivy. Tap to send their reminder.' &&
+    /\?c=bookrem$/.test(mf[0].body.web_url) && mh.length === 1 && mh[0].body.headings.en === '🌅 Today 9:50am: 1 of yours' && mh[0].body.contents.en === '⏳ Not confirmed: Kofi. Tap to send their reminder.',
+    '08:00 on the day: Fiza "🌅 Today 9:50am: 2 of yours · ✅ Confirmed: Zara. ⏳ Not confirmed: Ivy", Hasini hers; once each, nothing to the office');
   // On the day: hers whatever name they pick, and the no-shows to whoever booked them
   await setTime('2026-11-09T09:45:00+00:00');
   const zci = await api('', 'checkin', { form: Object.assign(form('Zara Ali', '07700900501').form, { booker_id: hasId }) });
@@ -1138,8 +1138,8 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   const kpg = await as(hasini);
   await kpg.click('.tabbar button[data-tab=book]'); await kpg.waitForSelector('.bkrow a[data-kind=missed][data-via=whatsapp]');
   const kmiss = textOf(await kpg.getAttribute('.bkrow a[data-kind=missed][data-via=whatsapp]', 'href'));
-  ok(/^Hey Kofi! 👋 It’s Hasini\.\n\nWe missed you at your interview today 😕/.test(kmiss) && /You can come in on \*Tuesday 10th November\* or \*Wednesday 11th November\* at \*9:45am\*\./.test(kmiss) && noCo(kmiss) && /\n\nHasini$/.test(kmiss),
-    'Kofi (no Indeed account): "sorry we missed you" offers Tuesday 10th or Wednesday 11th at 9:45am and is signed just "Hasini": no company at all');
+  ok(/^Hey Kofi! 👋 It’s Hasini\.\n\nWe missed you at your interview today 😕/.test(kmiss) && /You can come in on \*Tuesday 10th November\* or \*Wednesday 11th November\* at \*9:50am\*\./.test(kmiss) && noCo(kmiss) && /\n\nHasini$/.test(kmiss),
+    'Kofi (no Indeed account): "sorry we missed you" offers Tuesday 10th or Wednesday 11th at 9:50am and is signed just "Hasini": no company at all');
   // Known not to be on WhatsApp (one already went by text): the same two buttons in the same place, Text now the filled one
   const kPair = () => kpg.$$eval('.bkrow .tsend a', l => l.map(a => a.textContent.trim() + (a.classList.contains('alt') ? ' (outlined)' : '')).join(' | '));
   const kWa = await kPair();
@@ -1208,9 +1208,9 @@ const CONFIRM_SAM = 'Hey Sam! 👋\n\nGreat speaking with you! You’re *booked 
   const xpg = await as(fiza2);
   await xpg.click('.tabbar button[data-tab=book]'); await xpg.waitForSelector('.bkrow a[data-kind=missed][data-via=whatsapp]');
   const miss = textOf(await xpg.getAttribute('.bkrow a[data-kind=missed][data-via=whatsapp]', 'href'));
-  ok(/^Hey Lee! 👋 It’s Fiza from Skye Promotions\.\n\nWe missed you at your interview today 😕/.test(miss) && /You can come in on \*Tuesday 29th December\* or \*Wednesday 30th December\* at \*9:45am\*\./.test(miss) &&
+  ok(/^Hey Lee! 👋 It’s Fiza from Skye Promotions\.\n\nWe missed you at your interview today 😕/.test(miss) && /You can come in on \*Tuesday 29th December\* or \*Wednesday 30th December\* at \*9:50am\*\./.test(miss) &&
     !/Monday to Friday/.test(miss) && noCo(miss) && /\n\nFiza\nSkye Promotions$/.test(miss) && !!lee.id,
-    'Wed 23 Dec, Lee didn\'t come: "You can come in on Tuesday 29th December or Wednesday 30th December at 9:45am" (closed 24, 25 and 28 December), signed Fiza / Skye Promotions');
+    'Wed 23 Dec, Lee didn\'t come: "You can come in on Tuesday 29th December or Wednesday 30th December at 9:50am" (closed 24, 25 and 28 December), signed Fiza / Skye Promotions');
   ok(!(await xpg.$$eval('.tabbar button', b => b.length === 0)), 'still her own tab bar');
   await xpg.click('#bookNew'); await xpg.waitForSelector('#bksave');
   ok(JSON.stringify(await xpg.$$eval('#bkdays [data-day]', b => b.map(x => x.dataset.day))) === '["2026-12-29","2026-12-30","2027-01-04","2027-01-05","2027-01-06"]',

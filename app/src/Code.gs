@@ -66,14 +66,14 @@ const CONFIG = {
   BOOK_REMIND_TIME: '18:00',      // the evening before (Sunday for Monday's): whoever booked them gets "N to remind for tomorrow"
   BOOK_MISSED_TIME: '10:30',      // on the day: anyone booked who hasn't checked in by now "didn't come" (and their booker is told)
   // A BA's own bookings (bookers and presenters, Angad 17 Dec 2026): "Their last confirmation message should go at 10 p.m. the night
-  // before", and their people are asked to come in for 9:45 (the presentation is still 10:00, "didn't come" still 10:30)
+  // before", and their people are asked to come in for 9:50 (the presentation is still 10:00, "didn't come" still 10:30)
   BA_REMIND_TIME: '22:00',
-  BA_ARRIVE_TIME: '09:45',
+  BA_ARRIVE_TIME: '09:50',
   // …and the alerts that keep each BA on top of their own (Angad, 17 Dec: "make sure that the guys keep getting alerts so they can keep
   // on top of their own recruitment. Nothing should be passed on back to the support team"). All to the BA, never the office
   BA_CONFIRM_WAIT_MIN: 10,        // a booking with no confirmation sent after this long (their AI booked it): "📨 N confirmations to send", once per booking
   BA_NUDGE_FROM: '08:00', BA_NUDGE_TO: '21:59',  // …only in these hours (one booked overnight is alerted at 08:00)
-  BA_MORNING_TIME: '08:00',       // on the day: "🌅 Today 9:45am: N of yours", who's confirmed and who isn't
+  BA_MORNING_TIME: '08:00',       // on the day: "🌅 Today 9:50am: N of yours", who's confirmed and who isn't
   BA_CHASE_TIME: '16:00',         // on the day: anyone who didn't come and still hasn't had "sorry we missed you" or a rebook
   // Weekdays with no 1st appointments (his Christmas & New Year poster: 24, 25, 28, 31 Dec and 1 Jan). Nobody can book one: a BA
   // from 17 Dec, the booking team and the Indeed sessions on his login from 23 Dec 2026 (Angad, with the poster: "You have my rules,
@@ -3721,7 +3721,7 @@ function bookingInfo(req) {
   const b = bookingByToken(req.t), u = userById(b.booked_by_id);
   return { first_name: b.first_name, slot_date: b.slot_date, slot_time: b.slot_time || CONFIG.BOOK_TIME, company: b.company || CONFIG.BOOK_CO,
     confirmed_at: b.confirmed_at, came: b.status === 'came', over: b.status === 'booked' && bookingOver(b), booker: u ? u.name.split(' ')[0] : '', today: todayStr(),
-    // A BA's (17 Dec): the Indeed account they applied to is the only name on the page, and they come in at 9:45
+    // A BA's (17 Dec): the Indeed account they applied to is the only name on the page, and they come in at 9:50
     ba: truthy(b.ba), account: truthy(b.ba) ? b.account || '' : '', arrive: truthy(b.ba) ? CONFIG.BA_ARRIVE_TIME : '' };
 }
 /** They tapped 🔒 Confirm I'm coming: confirmed in the app, and whoever booked them hears about it (once). */
@@ -3799,7 +3799,7 @@ function saveBooking(req, u) {
       id: uid(), created_at: nowStr(), booked_by_id: hy || baKeep ? old.booked_by_id : cr.id, booked_by: hy || baKeep ? old.booked_by : cr.name, first_name: first, last_name: last, mobile: mobile,
       source: hy ? old.source : web ? WEB_SOURCE : source, notes: notes, slot_date: day, slot_time: CONFIG.BOOK_TIME, company: own ? (old && old.company) || (u.company === 'LINK' || u.company === 'JUSS' ? u.company : CONFIG.BOOK_CO) : ap && ap.site === 'LINK' && !hy ? CONFIG.WEB.SITES.link.co : bookCompany(hy ? null : old, source, notes), status: 'booked', confirm_token: token().slice(0, 24),
       rebook_of: old ? old.id : '', no_whatsapp: old ? old.no_whatsapp : '', updated_at: nowStr(), short_code: bookCode(bookCodes(readTable('Bookings'))),
-      // A BA's own (17 Dec): marked, so their messages, page, 22:00 alert and 9:45 follow; a rebook keeps the account they applied to
+      // A BA's own (17 Dec): marked, so their messages, page, 22:00 alert and 9:50 follow; a rebook keeps the account they applied to
       ba: own || baKeep ? 'TRUE' : '', account: own || baKeep ? baAccountFor(baKeep ? old.booked_by_id : u.id, f.account) || (old ? old.account || '' : '') : '',
     });
     if (ap) { Object.assign(ap, { status: 'booked', booking_id: b.id, closed_at: '', closed_by: '', closed_why: '', updated_at: nowStr() }); writeRow('Applicants', ap); }
@@ -3917,7 +3917,7 @@ function remindAlerts(rows, when, day) {
   Object.keys(by).forEach(id => {
     const list = by[id], hy = id === HYRRE_BOOKER_ID, mgr = hy ? hyrreSender() : null;
     // Megan's go to whoever sends them (the office phone); with nobody named for it (since 2 Dec), to Rubal and Jess
-    // A BA's own people are told 9:45 (the presentation is still BOOK_TIME)
+    // A BA's own people are told 9:50 (the presentation is still BOOK_TIME)
     notify([mgr || userById(id)], '📲 ' + list.length + (hy ? ' of ' + megan + '\'s' : '') + ' to remind for ' + when, DAYS_LONG[weekday(day)] + '\'s ' +
       (list.every(b => truthy(b.ba)) ? ampmOf(CONFIG.BA_ARRIVE_TIME) + ' interviews: ' : CONFIG.BOOK_TIME + ' presentation: ') +
       list.map(b => b.first_name + (b.confirmed_at ? ' ✅' : ' ⏳')).join(', ') + '. Tap to send the reminders, signed ' + (hy ? megan : 'by you') + '.', 'bookrem');
@@ -3951,7 +3951,7 @@ function maybeBaConfirmNudge() {
     list.map(b => b.first_name + ' (' + DAYS_LONG[weekday(b.slot_date)] + ')').join(', ') + (list.length === 1 ? ' is booked in but hasn\'t' : ' are booked in but haven\'t') +
     ' had the confirmation yet. Tap to send ' + (list.length === 1 ? 'it' : 'them') + ', signed by you.', 'bookconf'));
 }
-/** BA_MORNING_TIME on the day (before they're due in): "🌅 Today 9:45am: 3 of yours", who's confirmed and who isn't, opening their send list. */
+/** BA_MORNING_TIME on the day (before they're due in): "🌅 Today 9:50am: 3 of yours", who's confirmed and who isn't, opening their send list. */
 function maybeBaMorning() {
   const now = nowStr(), today = now.slice(0, 10), hm = now.slice(11, 16);
   if (hm < CONFIG.BA_MORNING_TIME || hm >= CONFIG.BA_ARRIVE_TIME) return;
