@@ -898,11 +898,13 @@ function requestCode(req) {
   log(null, 'login_code', '', loginWho(email) + (u ? ' · emailed' : ' · no active team member with this email'));
   if (!u) return { sent: true };
   const code = issueCode(email);
+  // The Slough appointment slides (slough-appt-slides.vercel.app) log people in with this same code; their email says so (Angad, 1 Jan 2027)
+  const slides = req.for === 'slides' ? 'Slough Appointment Slides' : '';
   MailApp.sendEmail({
     to: email,
-    subject: 'Your login code: ' + code,
-    name: CONFIG.APP_NAME,
-    htmlBody: '<p>Hi ' + esc(u.name.split(' ')[0]) + ',</p><p>Your login code is:</p>' +
+    subject: (slides ? slides + ': your login code: ' : 'Your login code: ') + code,
+    name: slides || CONFIG.APP_NAME,
+    htmlBody: '<p>Hi ' + esc(u.name.split(' ')[0]) + ',</p><p>Your ' + (slides ? 'code to open the <b>' + slides + '</b>' : 'login code') + ' is:</p>' +
       '<p style="font-size:28px;font-weight:bold;letter-spacing:4px">' + code + '</p>' +
       '<p>It expires in 10 minutes. If you didn\'t ask for this, ignore this email.</p>',
   });
