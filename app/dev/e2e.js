@@ -704,6 +704,26 @@ async function fillEval(p) {
   const appHtml = await (await fetch(APP + 'index.html')).text();
   ok(appHtml.includes('og:title" content="Juss & Link Recruitment App"') && appHtml.includes('img/og-app.jpg') && appHtml.includes('apple-mobile-web-app-title" content="Juss & Link Recruitment App"'),
     'sharing the app link shows "Juss & Link Recruitment App" + logo card; same name when added to the home screen');
+  // The app's own icon (1 Jan 2027, his picture: "I want Slough at the bottom… as I have a few apps I've built"): the two logos on white over a
+  // dark band with the office's name. Each link carries a mark of the picture, so a phone fetches a new icon as a new file.
+  const iconMark = '?v=' + require('crypto').createHash('sha1').update(fs.readFileSync(path.join(__dirname, '..', '..', 'join', 'icons', 'icon-192.png'))).digest('hex').slice(0, 6);
+  const manifest = await (await fetch(APP + 'manifest.webmanifest')).json();
+  const iconLook = await ap.evaluate(async files => {
+    const out = [];
+    for (const f of files) {
+      const r = await fetch(f), bmp = await createImageBitmap(await r.blob()), c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+      const x = c.getContext('2d'); x.drawImage(bmp, 0, 0);
+      const at = (fx, fy) => Array.from(x.getImageData(Math.round(bmp.width * fx), Math.min(bmp.height - 1, Math.round(bmp.height * fy)), 1, 1).data).join(',');
+      out.push([r.ok, bmp.width + 'x' + bmp.height, at(0.02, 0.02), at(0.02, 0.6), at(0.02, 0.72), at(0.02, 0.98)].join(' '));
+    }
+    return out;
+  }, ['icons/icon-180.png' + iconMark, 'icons/icon-192.png' + iconMark, 'icons/icon-512.png' + iconMark, 'icons/icon-maskable-512.png' + iconMark]);
+  const iconWant = px => 'true ' + px + 'x' + px + ' 255,255,255,255 255,255,255,255 13,40,51,255 13,40,51,255';  // white, white, then the band to the bottom edge
+  ok(appHtml.includes('<link rel="icon" href="icons/icon-192.png' + iconMark + '">') && appHtml.includes('<link rel="apple-touch-icon" href="icons/icon-180.png' + iconMark + '">') &&
+    appHtml.includes('<link rel="manifest" href="manifest.webmanifest">') && bookedPages['b.html'].includes('icons/icon-180.png' + iconMark) &&
+    manifest.icons.map(i => [i.src, i.sizes, i.purpose].join(' ')).join(' | ') === ['icons/icon-192.png' + iconMark + ' 192x192 any', 'icons/icon-512.png' + iconMark + ' 512x512 any', 'icons/icon-maskable-512.png' + iconMark + ' 512x512 maskable'].join(' | ') &&
+    iconLook.join(' | ') === [180, 192, 512, 512].map(iconWant).join(' | '),
+    'the app\'s icon: the logos on white over the dark SLOUGH band, at 180 (iPhone\'s Home Screen), 192 and 512, and one for Android\'s shapes; every link carries the picture\'s own mark, the manifest\'s address doesn\'t');
 
   await ap.goto(APP + 'index.html?c=' + ishita.id);
   await ap.waitForSelector('#approve');

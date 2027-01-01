@@ -3,7 +3,8 @@
 // They used to show the old poster (Angad, 20 Oct: no poster, and 👣 belongs to the Practical Learning Day, not Tuesday).
 // And the booking link's card (og-booked-juss.jpg, og-booked-link.jpg; Angad approved the mock-up on 12 Nov): the logo, "You're booked
 // in" in the app's heading font (Anton) and a "Tap to confirm" pill. The same picture for every booking: nothing about anyone on it.
-// node app/dev/og-cards.js [booked|ba]   (then node app/build.js copies them into join/img; "booked" draws only the booking cards)
+// node app/dev/og-cards.js [booked|ba|icon]   (then node app/build.js copies them into join/img; "booked" draws only the booking cards)
+// "icon" draws only the app's own icon (icon-512 / -192 / -180 / -maskable-512.png): see ICON below.
 const fs = require('fs'), path = require('path'), { chromium } = require('playwright');
 const SRC = path.join(__dirname, '..', 'src', 'JS.html'), ASSETS = path.join(__dirname, '..', 'assets');
 const WEEK1 = eval('(' + /const WEEK1 = (\{[\s\S]*?\n\});/.exec(fs.readFileSync(SRC, 'utf8'))[1] + ')');
@@ -56,9 +57,46 @@ const booked = co => {
   </style></head><body><i class="band b1"></i><i class="band b2"></i><i class="band b3"></i>
     ${logo ? `<div class="logo"><img src="${logo}" alt=""></div>` : ''}<h1>You're booked in</h1><div class="go">Tap to confirm</div></body></html>`;
 };
+// The app's own icon: the tab, the Home Screen, the install prompt (Angad, 1 Jan 2027, with his own picture: "Make this app logo and also
+// when I add to Home Screen… I want Slough at the bottom… as I have a few apps I've built"). The JUSS and LINK logos on white over a dark
+// band with the office's name, so this app can be told from his others (Manchester gets an app of its own). The sizes are his picture's,
+// measured (it was 192 px, too small to use as it was), redrawn from the logo files; the band is JUSS's dark blue, the text Oswald Bold.
+// Another office's app: change `label`.
+const ICON = { label: 'SLOUGH', band: '#0D2833', bandTop: 134 / 192, juss: { w: 92 / 192, top: 8 / 192 }, link: { w: 52 / 192, top: 72 / 192 },
+  cap: 24.5 / 192, textW: 97 / 192, textMid: 165 / 192,
+  // Android cuts an icon to its own shape (a circle on many phones): for that one everything is pulled into the middle 78% (inside the
+  // shape every launcher keeps) and the white and the band run to the edges, so the band fills the bottom of whatever shape it is.
+  files: [['icon-512.png', 512, 1], ['icon-192.png', 192, 1], ['icon-180.png', 180, 1], ['icon-maskable-512.png', 512, 0.78]] };
+const drawIcons = async b => {
+  const p = await b.newPage(), b64 = f => fs.readFileSync(path.join(ASSETS, f)).toString('base64');
+  const made = await p.evaluate(async o => {
+    const load = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+    const ff = new FontFace('IconFont', 'url(data:font/woff2;base64,' + o.font + ')', { weight: '700' }); await ff.load(); document.fonts.add(ff);
+    const juss = await load('data:image/png;base64,' + o.juss), link = await load('data:image/png;base64,' + o.link), d = o.d;
+    return d.files.map(([name, S, k]) => {
+      const c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
+      x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+      const at = f => S * (0.5 + (f - 0.5) * k);  // a place on the design, scaled about the centre
+      x.fillStyle = '#fff'; x.fillRect(0, 0, S, S);
+      const put = (img, l) => { const w = S * l.w * k; x.drawImage(img, S / 2 - w / 2, at(l.top), w, w * img.height / img.width); };
+      put(juss, d.juss); put(link, d.link);
+      x.fillStyle = d.band; x.fillRect(0, Math.round(at(d.bandTop)), S, S);
+      x.font = '700 100px IconFont'; const cap = S * d.cap * k, px = 100 * cap / x.measureText('H').actualBoundingBoxAscent;
+      x.font = '700 ' + px + 'px IconFont'; x.fillStyle = '#fff'; x.textBaseline = 'alphabetic'; x.textAlign = 'left';
+      const ink = m => m.actualBoundingBoxLeft + m.actualBoundingBoxRight, gap = (S * d.textW * k - ink(x.measureText(d.label))) / (d.label.length - 1);
+      x.letterSpacing = gap + 'px';  // the last letter's spacing trails it, so the ink is that much narrower than what's measured
+      const m = x.measureText(d.label);
+      x.fillText(d.label, S / 2 - (ink(m) - gap) / 2 + m.actualBoundingBoxLeft, at(d.textMid) + cap / 2);
+      return [name, c.toDataURL('image/png')];
+    });
+  }, { d: ICON, juss: b64('logo-juss.png'), link: b64('logo-link.png'), font: b64(path.join('fonts', 'oswald-latin-700-normal.woff2')) });
+  made.forEach(([name, url]) => { const out = path.join(ASSETS, name); fs.writeFileSync(out, Buffer.from(url.split(',')[1], 'base64')); console.log('wrote ' + out + ' (' + Math.round(fs.statSync(out).size / 1024) + ' KB)'); });
+  await p.close();
+};
 (async () => {
   const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 1200, height: 630 } });
   const only = process.argv[2] || '';
+  if (only === 'icon') { await drawIcons(b); await b.close(); return; }  // only on purpose: a bare run redraws the cards, never the app's icon
   for (const co of only === 'booked' || only === 'ba' ? [] : ['LINK', 'JUSS']) {
     await p.setContent(card(co), { waitUntil: 'load' });
     const out = path.join(ASSETS, 'og-' + co.toLowerCase() + '.jpg');
